@@ -13,6 +13,7 @@ from apps.core.exceptions import Conflict, UnprocessableEntity
 from apps.events.models import Event, ReservedVideoToken
 from apps.operators.models import Operator
 from apps.storage.exceptions import StorageValidationError
+from apps.storage.capacity import ensure_storage_capacity
 from apps.storage.service import StorageService
 from apps.subscriptions.services import current_subscription
 from apps.videos.models import Video
@@ -25,6 +26,17 @@ logger = logging.getLogger(__name__)
 def _safe_filename(value: str) -> str:
     filename = PurePath(value.replace("\\", "/")).name.strip()
     return filename[:255] or "video.mp4"
+
+
+def _reserved_storage_bytes(size_bytes: int, processing_config: dict) -> int:
+    mode = processing_config.get("effect_mode", "NORMAL")
+    if mode == "BOOMERANG":
+        return size_bytes * 3
+    if mode == "NORMAL_SLOW_REVERSE":
+        return size_bytes * 4
+    if mode == "REVERSE":
+        return size_bytes * 2
+    return size_bytes
 
 
 @transaction.atomic
@@ -43,6 +55,7 @@ def create_upload_session(*, operator: Operator, data: dict, idempotency_key: st
             and existing.video.mime_type == data["mime_type"]
             and existing.video.duration_ms == data.get("duration_ms")
             and existing.video.original_filename == _safe_filename(data["original_filename"])
+            and existing.video.processing_config == data.get("processing_config", {})
         )
         if not compatible:
             raise Conflict(
@@ -50,6 +63,9 @@ def create_upload_session(*, operator: Operator, data: dict, idempotency_key: st
                 code="idempotency_conflict",
             )
         return existing, False
+
+    # Durante la composición conviven temporalmente las partes y el MP4 final.
+    ensure_storage_capacity(data["size_bytes"] * 2)
 
     subscription = current_subscription(operator)
     if subscription is None:
@@ -106,13 +122,16 @@ def create_upload_session(*, operator: Operator, data: dict, idempotency_key: st
             )
 
     if video is None:
-        used_bytes = (
-            operator.videos.exclude(status=Video.Status.DELETED).aggregate(
-                total=Sum("expected_size_bytes")
-            )["total"]
-            or 0
+        used_bytes = sum(
+            _reserved_storage_bytes(size, config)
+            for size, config in operator.videos.exclude(
+                status=Video.Status.DELETED
+            ).values_list("expected_size_bytes", "processing_config")
         )
-        if used_bytes + data["size_bytes"] > subscription.plan.max_storage_bytes:
+        required_bytes = _reserved_storage_bytes(
+            data["size_bytes"], data.get("processing_config", {})
+        )
+        if used_bytes + required_bytes > subscription.plan.max_storage_bytes:
             raise ValidationError(
                 {"size_bytes": "La subida excede el almacenamiento del plan."},
                 code="storage_quota_exceeded",
@@ -127,6 +146,7 @@ def create_upload_session(*, operator: Operator, data: dict, idempotency_key: st
             mime_type=data["mime_type"],
             duration_ms=data.get("duration_ms"),
             expected_sha256=data["sha256"],
+            processing_config=data.get("processing_config", {}),
             expires_at=event.retention_until,
         )
         token.assigned_video_uuid = video.id
@@ -173,6 +193,7 @@ def store_upload_part(
             session.save(update_fields=("status", "updated_at"))
             raise Conflict("La sesión expiró.", code="upload_expired")
         offset, expected_size = expected_part_size(session, number)
+        ensure_storage_capacity(expected_size)
         existing = session.parts.filter(number=number).first()
         if existing and storage.provider.exists(existing.storage_key):
             if not claimed_sha256 or existing.sha256 == claimed_sha256.lower():
@@ -239,6 +260,7 @@ def complete_upload_session(session: UploadSession) -> UploadSession:
     session.video.save(update_fields=("status", "updated_at"))
 
     storage = StorageService()
+    ensure_storage_capacity(session.expected_size_bytes)
     destination_key = storage.video_key(
         session.operator_id, session.video.event_id, session.video_id
     )
@@ -271,6 +293,7 @@ def complete_upload_session(session: UploadSession) -> UploadSession:
     session.error_code = ""
     session.video.storage_backend = settings.STORAGE_BACKEND
     session.video.storage_key = stored.key
+    session.video.original_storage_key = stored.key
     session.video.size_bytes = stored.size
     session.video.checksum_sha256 = stored.sha256
     session.video.status = Video.Status.UPLOADED
@@ -280,6 +303,7 @@ def complete_upload_session(session: UploadSession) -> UploadSession:
         update_fields=(
             "storage_backend",
             "storage_key",
+            "original_storage_key",
             "size_bytes",
             "checksum_sha256",
             "status",

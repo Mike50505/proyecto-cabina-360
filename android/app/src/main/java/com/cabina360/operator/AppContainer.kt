@@ -12,21 +12,46 @@ import com.cabina360.operator.data.security.SecureTokenStore
 import com.cabina360.operator.data.capture.CaptureRepository
 import com.cabina360.operator.data.sync.SyncCoordinator
 import com.cabina360.operator.data.sync.SyncRepository
+import com.cabina360.operator.data.video.DefaultVideoProcessor
+import com.cabina360.operator.data.video.BrandingAssetStore
+import com.cabina360.operator.data.video.AudioAssetStore
+import com.cabina360.operator.data.templates.EventTemplateStore
+import com.cabina360.operator.data.presets.RecordingPresetRepository
 
 class AppContainer(context: Context) {
     private val database = Room.databaseBuilder(
         context,
         CabinaDatabase::class.java,
         "cabina360.db",
-    ).addMigrations(CabinaDatabase.MIGRATION_1_2, CabinaDatabase.MIGRATION_2_3).build()
+    ).addMigrations(
+        CabinaDatabase.MIGRATION_1_2,
+        CabinaDatabase.MIGRATION_2_3,
+        CabinaDatabase.MIGRATION_3_4,
+        CabinaDatabase.MIGRATION_4_5,
+    ).build()
     private val tokenStore = SecureTokenStore(context)
     private val api = NetworkFactory.create(tokenStore)
+    val brandingAssetStore = BrandingAssetStore(context)
+    val audioAssetStore = AudioAssetStore(context)
+    val eventTemplateStore = EventTemplateStore(context)
+    val recordingPresetRepository = RecordingPresetRepository(database.recordingPresetDao())
 
     val authRepository = DefaultAuthRepository(api, tokenStore, database.eventDao())
-    val eventRepository = DefaultEventRepository(api, database.eventDao(), database.reservedTokenDao())
+    val eventRepository = DefaultEventRepository(
+        api,
+        database.eventDao(),
+        database.reservedTokenDao(),
+        brandingAssetStore,
+    )
     val subscriptionRepository = DefaultSubscriptionRepository(api)
     val preferences = OperatorPreferences(context)
-    val syncRepository = SyncRepository(api, database.videoDao(), database.uploadTaskDao(), database.reservedTokenDao())
+    val syncRepository = SyncRepository(
+        api,
+        database.videoDao(),
+        database.uploadTaskDao(),
+        database.reservedTokenDao(),
+        DefaultVideoProcessor(context, brandingAssetStore, audioAssetStore),
+    )
     val syncCoordinator = SyncCoordinator(context, preferences)
     val uploadTasks = database.uploadTaskDao().observePending()
     val captureRepository = CaptureRepository(
@@ -35,5 +60,6 @@ class AppContainer(context: Context) {
         database.videoDao(),
         database.reservedTokenDao(),
         syncCoordinator,
+        recordingPresetRepository,
     )
 }

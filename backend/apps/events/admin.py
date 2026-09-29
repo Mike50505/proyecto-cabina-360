@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import Event, EventType, ReservedVideoToken
+from .models import Event, EventBrandingAsset, EventType, ReservedVideoToken
 
 
 @admin.register(EventType)
@@ -15,6 +15,12 @@ class ReservedVideoTokenInline(admin.TabularInline):
     extra = 0
     fields = ("public_token", "status", "assigned_video_uuid", "created_at")
     readonly_fields = ("public_token", "created_at")
+
+
+class EventBrandingAssetInline(admin.TabularInline):
+    model = EventBrandingAsset
+    extra = 0
+    readonly_fields = ("asset_id", "storage_key", "mime_type", "size_bytes", "created_at")
 
 
 @admin.register(Event)
@@ -40,7 +46,7 @@ class EventAdmin(admin.ModelAdmin):
         "updated_at",
     )
     date_hierarchy = "event_date"
-    inlines = (ReservedVideoTokenInline,)
+    inlines = (ReservedVideoTokenInline, EventBrandingAssetInline)
 
 
 @admin.register(ReservedVideoToken)
@@ -50,4 +56,3 @@ class ReservedVideoTokenAdmin(admin.ModelAdmin):
     search_fields = ("public_token", "event__name", "assigned_video_uuid")
     autocomplete_fields = ("event",)
     readonly_fields = ("public_token", "created_at", "assigned_at")
-

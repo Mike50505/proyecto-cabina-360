@@ -62,6 +62,8 @@ DELETE /events/{event_uuid}/
 POST   /events/{event_uuid}/start/
 POST   /events/{event_uuid}/finish/
 POST   /events/{event_uuid}/video-tokens/reserve/
+PUT    /events/{event_uuid}/branding/{asset_sha256}/
+GET    /events/{event_uuid}/branding/{asset_sha256}/
 ```
 
 Crear evento devuelve su token público, revisión, retención calculada y un lote inicial de tokens de video. `finish` es idempotente.
@@ -73,6 +75,43 @@ GET /event-types/
 ```
 
 Crear o iniciar eventos exige una suscripción activa. Finalizar un evento ya iniciado sigue permitido si la suscripción vence, para establecer su retención y proteger el material existente.
+
+La configuración de procesamiento admite duración de 5 a 15 segundos, temporizador
+de 0 a 5 segundos, lente, resolución, bitrate, `effect_mode`, `speed_factor`, un
+overlay de texto normalizado y un logo opcional mediante `overlay_asset_id`. El identificador
+del logo es un SHA-256 hexadecimal de 64 caracteres; posición, escala y opacidad usan
+`overlay_image_x`, `overlay_image_y`, `overlay_image_scale` y
+`overlay_image_opacity`. Android conserva una copia privada y sincroniza el recurso
+por una ruta autenticada; el backend verifica tipo, límite de 5 MB y checksum antes
+de publicarlo para otros dispositivos del mismo operador.
+
+El editor también persiste `overlay_font`, `overlay_color`, `sticker` con posición y
+escala normalizadas, y `frame_style`. Los estilos admitidos son validados por la API.
+
+El editor visual actual guarda una composición en `settings.design`:
+
+- `aspect_ratio`: `9:16`, `16:9` o `1:1`.
+- `frame_asset`: marco local fijo que ocupa todo el encuadre.
+- `elements`: hasta 24 capas `TEXT` o `STICKER`, cada una con `id`, coordenadas
+  normalizadas `x`/`y` en el intervalo `0..1`, `scale`, `rotation` y `z_index`.
+- Los textos añaden `content`, `font`, `font_size`, `color` y `alignment`; los
+  stickers usan un identificador `asset` incluido en la aplicación.
+
+Android utiliza la misma estructura para el canvas táctil, la previsualización sobre
+CameraX y el render final. La API valida límites, identificadores, assets y capas;
+la composición no contiene rutas arbitrarias ni recursos descargados de Internet.
+Los identificadores corresponden a recursos empaquetados desde las carpetas raíz
+`Marcos/`, `stikers/` y `fuentes/`. El script
+`infrastructure/scripts/import_design_assets.sh` conserva alfa, genera WebP locales
+para imágenes y extrae una variante TTF/OTF de cada paquete de fuente.
+
+`effect_mode` admite `NORMAL`, `SLOW_MOTION`, `REVERSE`, `BOOMERANG` y
+`NORMAL_SLOW_REVERSE`. En este último patrón, la primera mitad conserva la velocidad,
+la segunda mitad se reproduce a 0.5x y el resultado completo vuelve en reversa.
+Los modos con reversa se limitan a capturas de 15 segundos y generan salida sin audio. Al crear
+la sesión de subida Android envía una copia inmutable en
+`processing_config.effect_mode`; el worker aplica el efecto temporal antes de marcar
+el video como `READY`.
 
 ## Videos
 
@@ -152,6 +191,18 @@ Un token reservado sin archivo muestra un estado de preparación. Un evento venc
 - `422`: checksum, tamaño o medio inválido.
 - `429`: límite de frecuencia.
 - `507`: capacidad del operador o servidor agotada.
+
+## Límites de frecuencia
+
+Los contadores se comparten en Redis y separan autenticación, mutaciones de eventos,
+creación de sesiones de subida, páginas públicas y entrega de medios. Una solicitud
+rechazada responde `429` e incluye `Retry-After`. Las tasas se configuran mediante
+`RATE_LIMIT_LOGIN`, `RATE_LIMIT_EVENT_MUTATION`, `RATE_LIMIT_UPLOAD_CREATE`,
+`RATE_LIMIT_PUBLIC_PAGE` y `RATE_LIMIT_PUBLIC_MEDIA`.
+
+En producción `TRUSTED_PROXY_COUNT=1` representa a Caddy, que es el único proxy entre
+el cliente y Django. El backend no debe publicarse directamente cuando se confía en
+la cabecera de dirección reenviada.
 
 ## Pruebas contractuales obligatorias
 

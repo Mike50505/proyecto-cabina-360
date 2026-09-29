@@ -45,8 +45,22 @@ def prepare_public_video(self, video_id: str) -> str:
         video = Video.objects.select_for_update().select_related("token_reservation").get(pk=video_id)
         video.duration_ms = processed.duration_ms
         video.thumbnail_storage_key = processed.thumbnail_storage_key
+        if processed.storage_key:
+            video.storage_key = processed.storage_key
+            video.size_bytes = processed.size_bytes
+            video.checksum_sha256 = processed.checksum_sha256
         video.status = Video.Status.READY
-        video.save(update_fields=("duration_ms", "thumbnail_storage_key", "status", "updated_at"))
+        video.save(
+            update_fields=(
+                "duration_ms",
+                "thumbnail_storage_key",
+                "storage_key",
+                "size_bytes",
+                "checksum_sha256",
+                "status",
+                "updated_at",
+            )
+        )
         reservation = video.token_reservation
         reservation.status = ReservedVideoToken.Status.READY
         reservation.save(update_fields=("status",))

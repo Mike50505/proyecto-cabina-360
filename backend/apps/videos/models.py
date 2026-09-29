@@ -31,6 +31,7 @@ class Video(models.Model):
     original_filename = models.CharField(max_length=255)
     storage_backend = models.CharField(max_length=30, default="local")
     storage_key = models.CharField(max_length=500, blank=True)
+    original_storage_key = models.CharField(max_length=500, blank=True)
     thumbnail_storage_key = models.CharField(max_length=500, blank=True)
     expected_size_bytes = models.PositiveBigIntegerField()
     size_bytes = models.PositiveBigIntegerField(null=True, blank=True)
@@ -38,6 +39,7 @@ class Video(models.Model):
     duration_ms = models.PositiveIntegerField(null=True, blank=True)
     expected_sha256 = models.CharField(max_length=64)
     checksum_sha256 = models.CharField(max_length=64, blank=True)
+    processing_config = models.JSONField(default=dict)
     status = models.CharField(
         max_length=24, choices=Status.choices, default=Status.PENDING_UPLOAD
     )

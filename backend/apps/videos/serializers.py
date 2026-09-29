@@ -1,5 +1,6 @@
-from django.conf import settings
 from rest_framework import serializers
+
+from apps.events.public_links import public_video_url
 
 from .models import Video
 
@@ -29,5 +30,4 @@ class VideoSerializer(serializers.ModelSerializer):
         )
 
     def get_public_url(self, obj):
-        return f"{settings.PUBLIC_BASE_URL.rstrip('/')}/v/{obj.public_token}/"
-
+        return public_video_url(obj.public_token, self.context.get("request"))

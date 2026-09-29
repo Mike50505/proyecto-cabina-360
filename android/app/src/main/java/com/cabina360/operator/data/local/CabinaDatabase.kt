@@ -47,6 +47,7 @@ data class LocalVideo(
     @ColumnInfo(defaultValue = "0") val retryCount: Int = 0,
     val lastError: String? = null,
     val uploadedAt: String? = null,
+    @ColumnInfo(defaultValue = "'{}'") val processingConfigJson: String = "{}",
 )
 
 @Entity(tableName = "reserved_tokens")
@@ -95,8 +96,11 @@ interface EventDao {
 
 @Dao
 interface VideoDao {
-    @Query("SELECT * FROM videos WHERE eventId = :eventId")
+    @Query("SELECT * FROM videos WHERE eventId = :eventId ORDER BY createdAt DESC")
     fun observeForEvent(eventId: String): Flow<List<LocalVideo>>
+
+    @Query("SELECT * FROM videos WHERE id = :id LIMIT 1")
+    fun observeById(id: String): Flow<LocalVideo?>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(video: LocalVideo)
@@ -109,6 +113,9 @@ interface VideoDao {
 
     @Query("SELECT * FROM videos WHERE id = :id LIMIT 1")
     suspend fun get(id: String): LocalVideo?
+
+    @Query("UPDATE videos SET status = :status, publicUrl = :publicUrl, publicToken = :publicToken WHERE id = :id")
+    suspend fun updateRemoteStatus(id: String, status: String, publicUrl: String, publicToken: String)
 
     @Query("SELECT * FROM videos WHERE processingState IN ('PENDING', 'PROCESSING')")
     suspend fun pendingProcessing(): List<LocalVideo>
@@ -136,6 +143,9 @@ interface ReservedTokenDao {
         val token = firstAvailable(eventId) ?: return null
         return if (assign(token.id, videoId) == 1) token.copy(status = "ASSIGNED", assignedVideoId = videoId) else null
     }
+
+    @Query("UPDATE reserved_tokens SET assignedVideoId = NULL, status = 'AVAILABLE' WHERE assignedVideoId = :videoId")
+    suspend fun release(videoId: String)
 }
 
 @Dao
@@ -148,11 +158,14 @@ interface UploadTaskDao {
 
     @Query("SELECT * FROM upload_tasks WHERE videoId = :videoId LIMIT 1")
     suspend fun get(videoId: String): UploadTask?
+
+    @Query("DELETE FROM upload_tasks WHERE videoId = :videoId")
+    suspend fun delete(videoId: String)
 }
 
 @Database(
-    entities = [LocalEvent::class, LocalVideo::class, LocalReservedToken::class, UploadTask::class],
-    version = 3,
+    entities = [LocalEvent::class, LocalVideo::class, LocalReservedToken::class, UploadTask::class, RecordingPresetRecord::class],
+    version = 5,
     exportSchema = true,
 )
 abstract class CabinaDatabase : RoomDatabase() {
@@ -160,6 +173,7 @@ abstract class CabinaDatabase : RoomDatabase() {
     abstract fun videoDao(): VideoDao
     abstract fun uploadTaskDao(): UploadTaskDao
     abstract fun reservedTokenDao(): ReservedTokenDao
+    abstract fun recordingPresetDao(): RecordingPresetDao
 
     companion object {
         val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -183,6 +197,21 @@ abstract class CabinaDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE videos ADD COLUMN uploadedAt TEXT")
                 db.execSQL(
                     "CREATE TABLE IF NOT EXISTS reserved_tokens (id TEXT NOT NULL, eventId TEXT NOT NULL, publicToken TEXT NOT NULL, publicUrl TEXT NOT NULL, status TEXT NOT NULL, assignedVideoId TEXT, PRIMARY KEY(id))"
+                )
+            }
+        }
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE videos ADD COLUMN processingConfigJson TEXT NOT NULL DEFAULT '{}'")
+            }
+        }
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS recording_presets (id TEXT NOT NULL, eventId TEXT NOT NULL, name TEXT NOT NULL, captureMode TEXT NOT NULL, payloadJson TEXT NOT NULL, isDraft INTEGER NOT NULL, createdAt TEXT NOT NULL, updatedAt TEXT NOT NULL, PRIMARY KEY(id))"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_recording_presets_eventId ON recording_presets(eventId)"
                 )
             }
         }

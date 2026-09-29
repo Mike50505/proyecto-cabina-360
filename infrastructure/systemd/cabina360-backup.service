@@ -1,0 +1,11 @@
+[Unit]
+Description=Respaldo consistente de Cabina 360
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/cabina360
+ExecStart=/opt/cabina360/infrastructure/scripts/backup.sh /srv/cabina360-backups
+User=cabina360
+Group=docker

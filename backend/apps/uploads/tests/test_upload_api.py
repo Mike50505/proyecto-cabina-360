@@ -3,6 +3,8 @@ import uuid
 from datetime import timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+from unittest.mock import patch
 
 from django.test import override_settings
 from django.utils import timezone
@@ -109,6 +111,25 @@ class UploadApiTests(APITestCase):
         self.assertEqual(changed.status_code, 409)
         self.assertEqual(UploadSession.objects.count(), 1)
 
+    def test_create_persists_immutable_temporal_effect(self):
+        response = self.create_session(
+            processing_config={"effect_mode": "BOOMERANG"}
+        )
+
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(
+            Video.objects.get(pk=self.video_uuid).processing_config,
+            {"effect_mode": "BOOMERANG"},
+        )
+
+    def test_temporal_effect_rejects_declared_long_video(self):
+        response = self.create_session(
+            duration_ms=30_001,
+            processing_config={"effect_mode": "REVERSE"},
+        )
+
+        self.assertEqual(response.status_code, 400)
+
     def test_second_key_cannot_create_parallel_session_for_video(self):
         first = self.create_session()
 
@@ -182,6 +203,39 @@ class UploadApiTests(APITestCase):
 
         self.assertEqual(response.status_code, 400)
         self.assertEqual(response.data["error"]["code"], "STORAGE_QUOTA_EXCEEDED")
+
+    def test_boomerang_reserves_original_and_processed_storage(self):
+        self.plan.max_storage_bytes = len(self.content) * 2
+        self.plan.save(update_fields=("max_storage_bytes",))
+
+        response = self.create_session(
+            processing_config={"effect_mode": "BOOMERANG"}
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.data["error"]["code"], "STORAGE_QUOTA_EXCEEDED")
+
+    def test_composite_effect_reserves_expanded_output_storage(self):
+        self.plan.max_storage_bytes = len(self.content) * 3
+        self.plan.save(update_fields=("max_storage_bytes",))
+
+        response = self.create_session(
+            processing_config={"effect_mode": "NORMAL_SLOW_REVERSE"}
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.data["error"]["code"], "STORAGE_QUOTA_EXCEEDED")
+
+    def test_global_disk_reserve_rejects_new_upload_with_507(self):
+        disk = SimpleNamespace(total=1_000, used=950, free=50)
+        with override_settings(MIN_FREE_STORAGE_BYTES=40), patch(
+            "apps.storage.capacity.shutil.disk_usage", return_value=disk
+        ):
+            response = self.create_session()
+
+        self.assertEqual(response.status_code, 507)
+        self.assertEqual(response.data["error"]["code"], "INSUFFICIENT_STORAGE")
+        self.assertEqual(UploadSession.objects.count(), 0)
 
     def test_expired_session_cleanup_removes_temporary_parts(self):
         created = self.create_session()

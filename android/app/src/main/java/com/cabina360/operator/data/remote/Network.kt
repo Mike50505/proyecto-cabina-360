@@ -16,8 +16,13 @@ import retrofit2.Retrofit
 import retrofit2.converter.kotlinx.serialization.asConverterFactory
 import okhttp3.MediaType.Companion.toMediaType
 
+internal val networkJson = Json {
+    ignoreUnknownKeys = true
+    explicitNulls = false
+    encodeDefaults = true
+}
+
 object NetworkFactory {
-    private val json = Json { ignoreUnknownKeys = true; explicitNulls = false }
 
     fun create(tokenStore: SecureTokenStore): CabinaApi {
         val logging = HttpLoggingInterceptor().apply {
@@ -36,7 +41,7 @@ object NetworkFactory {
     private fun retrofit(client: OkHttpClient) = Retrofit.Builder()
         .baseUrl(BuildConfig.API_BASE_URL)
         .client(client)
-        .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
+        .addConverterFactory(networkJson.asConverterFactory("application/json".toMediaType()))
         .build()
 }
 

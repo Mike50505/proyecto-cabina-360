@@ -8,16 +8,25 @@ from django.utils import timezone
 from django.utils.http import content_disposition_header
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
+from rest_framework.exceptions import ValidationError
+from rest_framework.parsers import MultiPartParser
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.core.throttles import (
+    EventMutationRateThrottle,
+    PublicMediaRateThrottle,
+    PublicPageRateThrottle,
+    rate_limited,
+)
 from apps.operators.permissions import IsActiveOperatorMember
 from apps.operators.services import membership_for_user
 from apps.subscriptions.permissions import HasActiveSubscription
 from apps.storage.service import StorageService
+from apps.storage.capacity import ensure_storage_capacity
 from apps.videos.models import PublicVideoAccess, Video
 
-from .models import Event, EventType, ReservedVideoToken
+from .models import Event, EventBrandingAsset, EventType, ReservedVideoToken
 from .serializers import (
     EventSerializer,
     EventSummarySerializer,
@@ -39,8 +48,10 @@ class EventViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         membership = membership_for_user(self.request.user)
-        queryset = Event.objects.select_related("event_type").filter(
-            operator=membership.operator
+        queryset = (
+            Event.objects.select_related("event_type")
+            .prefetch_related("branding_assets")
+            .filter(operator=membership.operator)
         )
         if self.action != "list":
             queryset = queryset.prefetch_related("video_tokens")
@@ -53,9 +64,100 @@ class EventViewSet(viewsets.ModelViewSet):
 
     def get_permissions(self):
         permissions = [IsActiveOperatorMember()]
-        if self.action in {"create", "update", "partial_update", "start", "reserve_tokens"}:
+        if self.action in {"create", "update", "partial_update", "start", "reserve_tokens"} or (
+            self.action == "branding_asset" and self.request.method == "PUT"
+        ):
             permissions.append(HasActiveSubscription())
         return permissions
+
+    def get_throttles(self):
+        if self.action in {
+            "create",
+            "update",
+            "partial_update",
+            "destroy",
+            "start",
+            "finish",
+            "reserve_tokens",
+            "branding_asset",
+        }:
+            return [EventMutationRateThrottle()]
+        return []
+
+    @action(
+        detail=True,
+        methods=("get", "put"),
+        parser_classes=(MultiPartParser,),
+        url_path=r"branding/(?P<asset_id>[a-f0-9]{64})",
+    )
+    def branding_asset(self, request, id=None, asset_id=None):
+        event = self.get_object()
+        storage = StorageService()
+        if request.method == "GET":
+            asset = get_object_or_404(
+                EventBrandingAsset, event=event, asset_id=asset_id
+            )
+            if not storage.provider.exists(asset.storage_key):
+                return Response(status=status.HTTP_404_NOT_FOUND)
+            response = FileResponse(
+                storage.provider.open(asset.storage_key), content_type=asset.mime_type
+            )
+            response["Content-Length"] = str(asset.size_bytes)
+            response["Cache-Control"] = "private, max-age=86400"
+            response["X-Content-Type-Options"] = "nosniff"
+            response["X-Asset-SHA256"] = asset.asset_id
+            return response
+
+        configured_assets = {
+            event.settings.get("overlay_asset_id", ""),
+            event.settings.get("cover_asset_id", ""),
+        }
+        if asset_id not in configured_assets:
+            raise ValidationError(
+                {"asset_id": "La imagen no coincide con la configuración vigente."},
+                code="branding_asset_mismatch",
+            )
+        upload = request.FILES.get("file")
+        if upload is None:
+            raise ValidationError({"file": "Selecciona una imagen."})
+        if upload.size < 1 or upload.size > 5 * 1024 * 1024:
+            raise ValidationError({"file": "La imagen debe pesar máximo 5 MB."})
+        header = upload.read(12)
+        upload.seek(0)
+        mime_type = _branding_mime_type(header)
+        if mime_type is None:
+            raise ValidationError({"file": "El archivo debe ser PNG, JPG o WebP."})
+        digest = hashlib.sha256()
+        for chunk in upload.chunks():
+            digest.update(chunk)
+        upload.seek(0)
+        if digest.hexdigest() != asset_id:
+            raise ValidationError(
+                {"file": "El checksum del logo no coincide."},
+                code="branding_checksum_mismatch",
+            )
+        ensure_storage_capacity(upload.size)
+        storage_key = storage.branding_asset_key(event.operator_id, event.id, asset_id)
+        stored = storage.provider.put_stream(
+            storage_key, upload, expected_size=upload.size
+        )
+        asset, _ = EventBrandingAsset.objects.update_or_create(
+            event=event,
+            asset_id=asset_id,
+            defaults={
+                "storage_key": stored.key,
+                "mime_type": mime_type,
+                "size_bytes": stored.size,
+            },
+        )
+        return Response(
+            {
+                "asset_id": asset.asset_id,
+                "mime_type": asset.mime_type,
+                "size_bytes": asset.size_bytes,
+            },
+            status=status.HTTP_201_CREATED,
+        )
 
     def perform_destroy(self, instance):
         instance.status = Event.Status.DELETED
@@ -98,6 +200,17 @@ def _event_is_public(event: Event) -> bool:
     return not event.retention_until or event.retention_until > timezone.now()
 
 
+def _branding_mime_type(header: bytes) -> str | None:
+    if header.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if header.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if len(header) >= 12 and header[:4] == b"RIFF" and header[8:12] == b"WEBP":
+        return "image/webp"
+    return None
+
+
+@rate_limited(PublicPageRateThrottle)
 def public_event(request, token: str):
     event = get_object_or_404(
         Event.objects.select_related("event_type"),
@@ -106,7 +219,37 @@ def public_event(request, token: str):
     if not _event_is_public(event):
         return render(request, "public_gallery/unavailable.html", status=410)
     videos = event.videos.filter(status=Video.Status.READY).select_related("token_reservation")
-    return render(request, "public_gallery/event.html", {"event": event, "videos": videos})
+    return render(
+        request,
+        "public_gallery/event.html",
+        {"event": event, "videos": videos, "cover_available": _cover_asset(event) is not None},
+    )
+
+
+def _cover_asset(event: Event):
+    asset_id = event.settings.get("cover_asset_id", "")
+    if not asset_id:
+        return None
+    return event.branding_assets.filter(asset_id=asset_id).first()
+
+
+@rate_limited(PublicMediaRateThrottle)
+def public_event_cover(request, token: str):
+    event = get_object_or_404(Event.objects.select_related("event_type"), public_token=token)
+    if not _event_is_public(event):
+        return HttpResponse(status=410)
+    asset = _cover_asset(event)
+    storage = StorageService()
+    if asset is None or not storage.provider.exists(asset.storage_key):
+        return HttpResponse(status=404)
+    if settings.CADDY_ACCEL_REDIRECT_ENABLED:
+        response = HttpResponse(content_type=asset.mime_type)
+        response["X-Accel-Redirect"] = f"/{asset.storage_key}"
+    else:
+        response = FileResponse(storage.provider.open(asset.storage_key), content_type=asset.mime_type)
+    response["Cache-Control"] = "public, max-age=3600"
+    response["X-Content-Type-Options"] = "nosniff"
+    return response
 
 
 def _record_access(request, video: Video, action: str) -> None:
@@ -121,6 +264,7 @@ def _record_access(request, video: Video, action: str) -> None:
     )
 
 
+@rate_limited(PublicPageRateThrottle)
 def public_video(request, token: str):
     reservation = get_object_or_404(
         ReservedVideoToken.objects.select_related("event", "event__event_type"),
@@ -139,6 +283,7 @@ def public_video(request, token: str):
     return render(request, "public_gallery/video.html", {"event": reservation.event, "video": video})
 
 
+@rate_limited(PublicMediaRateThrottle)
 def public_thumbnail(request, token: str):
     reservation = get_object_or_404(
         ReservedVideoToken.objects.select_related("event", "video"), public_token=token
@@ -257,9 +402,11 @@ def _video_bytes(request, token: str, *, download: bool):
     return response
 
 
+@rate_limited(PublicMediaRateThrottle)
 def public_stream(request, token: str):
     return _video_bytes(request, token, download=False)
 
 
+@rate_limited(PublicMediaRateThrottle)
 def public_download(request, token: str):
     return _video_bytes(request, token, download=True)

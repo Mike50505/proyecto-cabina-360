@@ -112,12 +112,31 @@ STORAGE_BACKEND = env("STORAGE_BACKEND", "local")
 CADDY_ACCEL_REDIRECT_ENABLED = env_bool("CADDY_ACCEL_REDIRECT_ENABLED", False)
 PUBLIC_BASE_URL = env("PUBLIC_BASE_URL", "http://localhost")
 EVENT_BASE_URL = env("EVENT_BASE_URL", f"{PUBLIC_BASE_URL}/e")
+PUBLIC_URL_FROM_REQUEST = env_bool("PUBLIC_URL_FROM_REQUEST", DEBUG)
 VIDEO_RETENTION_DEFAULT_DAYS = int(env("VIDEO_RETENTION_DEFAULT_DAYS", "30"))
 MAX_UPLOAD_SIZE_BYTES = int(env("MAX_UPLOAD_SIZE_BYTES", str(512 * 1024 * 1024)))
 UPLOAD_PART_SIZE_BYTES = int(env("UPLOAD_PART_SIZE_BYTES", str(8 * 1024 * 1024)))
 UPLOAD_SESSION_HOURS = int(env("UPLOAD_SESSION_HOURS", "48"))
+MIN_FREE_STORAGE_BYTES = int(env("MIN_FREE_STORAGE_BYTES", str(2 * 1024**3)))
+METRICS_TOKEN = env("METRICS_TOKEN", "")
+GOOGLE_WEB_CLIENT_ID = env("GOOGLE_WEB_CLIENT_ID", "")
+EMAIL_BACKEND = env("EMAIL_BACKEND", "django.core.mail.backends.console.EmailBackend")
+DEFAULT_FROM_EMAIL = env("DEFAULT_FROM_EMAIL", "no-reply@cabina360.local")
+EMAIL_HOST = env("EMAIL_HOST", "localhost")
+EMAIL_PORT = int(env("EMAIL_PORT", "25"))
+EMAIL_HOST_USER = env("EMAIL_HOST_USER", "")
+EMAIL_HOST_PASSWORD = env("EMAIL_HOST_PASSWORD", "")
+EMAIL_USE_TLS = env_bool("EMAIL_USE_TLS", False)
+
+CACHES = {
+    "default": {
+        "BACKEND": "django.core.cache.backends.redis.RedisCache",
+        "LOCATION": env("CACHE_URL", "redis://localhost:6379/2"),
+    }
+}
 
 REST_FRAMEWORK = {
+    "NUM_PROXIES": int(env("TRUSTED_PROXY_COUNT", "1")),
     "DEFAULT_AUTHENTICATION_CLASSES": [
         "rest_framework_simplejwt.authentication.JWTAuthentication"
     ],
@@ -126,6 +145,13 @@ REST_FRAMEWORK = {
     ],
     "DEFAULT_RENDERER_CLASSES": ["rest_framework.renderers.JSONRenderer"],
     "EXCEPTION_HANDLER": "apps.core.exceptions.api_exception_handler",
+    "DEFAULT_THROTTLE_RATES": {
+        "login": env("RATE_LIMIT_LOGIN", "10/minute"),
+        "event_mutation": env("RATE_LIMIT_EVENT_MUTATION", "60/hour"),
+        "upload_create": env("RATE_LIMIT_UPLOAD_CREATE", "120/hour"),
+        "public_page": env("RATE_LIMIT_PUBLIC_PAGE", "300/minute"),
+        "public_media": env("RATE_LIMIT_PUBLIC_MEDIA", "1200/minute"),
+    },
 }
 
 SIMPLE_JWT = {
@@ -148,7 +174,19 @@ CELERY_BEAT_SCHEDULE = {
     "cleanup-expired-upload-sessions": {
         "task": "apps.uploads.tasks.cleanup_expired_upload_sessions",
         "schedule": 60 * 60,
-    }
+    },
+    "expire-due-events": {
+        "task": "apps.events.tasks.expire_due_events",
+        "schedule": 15 * 60,
+    },
+    "delete-expired-events": {
+        "task": "apps.events.tasks.delete_expired_events",
+        "schedule": 60 * 60,
+    },
+    "enqueue-unprocessed-videos": {
+        "task": "apps.videos.tasks.enqueue_unprocessed_videos",
+        "schedule": 5 * 60,
+    },
 }
 
 LOGGING = {
@@ -159,9 +197,5 @@ LOGGING = {
     "root": {"handlers": ["console"], "level": env("LOG_LEVEL", "INFO")},
     "loggers": {
         "django.server": {"handlers": ["console"], "level": "INFO", "propagate": False},
-    },
-    "enqueue-unprocessed-videos": {
-        "task": "apps.videos.tasks.enqueue_unprocessed_videos",
-        "schedule": 5 * 60,
     },
 }

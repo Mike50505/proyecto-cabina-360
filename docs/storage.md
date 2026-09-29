@@ -26,12 +26,19 @@ Raíz dentro del contenedor: `LOCAL_STORAGE_ROOT=/app/media`. En el host se mont
 ```text
 temporary/{upload_uuid}/parts/{number}
 operators/{operator_uuid}/events/{event_uuid}/videos/{video_uuid}.mp4
+operators/{operator_uuid}/events/{event_uuid}/videos/{video_uuid}.processed.mp4
 operators/{operator_uuid}/events/{event_uuid}/thumbnails/{video_uuid}.jpg
+operators/{operator_uuid}/events/{event_uuid}/branding/{asset_sha256}
 ```
 
 Las claves se validan como rutas relativas conocidas; se rechazan componentes `..`, rutas absolutas y nombres proporcionados directamente por el cliente. Los nombres originales se conservan solamente como metadata sanitizada para descarga.
 
 El ensamblado se realiza por streaming a un archivo temporal, verificando tamaño y SHA-256. El archivo solo se hace visible mediante movimiento atómico cuando finaliza la validación.
+
+Para reversa y boomerang, el primer archivo permanece como original inmutable y el
+worker publica el resultado en `.processed.mp4`. Esto hace idempotentes los reintentos:
+un fallo nunca vuelve a invertir un resultado previamente invertido. La cuota reserva
+original más resultado y la retención elimina ambos objetos.
 
 La implementación actual guarda cada parte en `temporary/{upload_uuid}/parts/{number}`. `compose()` lee las partes secuencialmente, calcula nuevamente el SHA-256 y publica el MP4 definitivo mediante `os.replace`. También comprueba la firma `ftyp`; `ffprobe` realizará validación multimedia profunda en la etapa de procesamiento.
 
@@ -58,6 +65,12 @@ al disponer de Docker Engine.
 4. Verifica inexistencia o acepta que el objeto ya no exista.
 5. Marca `DELETED`, registra fecha y ajusta consumo.
 6. Los errores temporales conservan `PENDING_DELETE` y se reintentan.
+
+Celery Beat ejecuta `expire_due_events` cada 15 minutos para desactivar el acceso
+público y marcar videos y tokens como vencidos. `delete_expired_events` se ejecuta
+cada hora, elimina video, miniatura, partes temporales, logos y portada, y solamente marca
+el evento `DELETED` cuando todos sus videos llegaron a ese estado. Ambas tareas
+procesan lotes acotados y se pueden ejecutar repetidamente sin duplicar efectos.
 
 Las sesiones temporales tienen su propia expiración. Nunca se eliminan sesiones activas solo por un error transitorio.
 

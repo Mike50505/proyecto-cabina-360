@@ -21,7 +21,12 @@ def delete_video(video: Video) -> Video:
         locked.save(update_fields=("status", "updated_at"))
 
     storage = StorageService()
-    keys = [locked.storage_key, locked.thumbnail_storage_key]
+    keys = [
+        locked.storage_key,
+        locked.original_storage_key,
+        locked.thumbnail_storage_key,
+        storage.processed_video_key(locked.operator_id, locked.event_id, locked.id),
+    ]
     keys.extend(
         locked.upload_sessions.values_list("parts__storage_key", flat=True)
     )

@@ -19,14 +19,51 @@ import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.time.Instant
 import java.util.UUID
+import com.cabina360.operator.data.video.OverlayTemplate
+import com.cabina360.operator.data.presets.EventRecordingPreset
+import com.cabina360.operator.data.presets.RecordingPresetRepository
+import kotlinx.serialization.encodeToString
 
 @Serializable
 data class CaptureSettings(
     val resolution: String = "1080p",
     val camera_id: String = "back-main",
+    val bitrate_mode: String = "AUTOMATIC",
+    val bitrate: Int? = null,
     val duration_seconds: Int = 8,
+    val capture_mode: String = "360",
     val countdown_seconds: Int = 3,
     val orientation: String = "PORTRAIT",
+    val effect_mode: String = "NORMAL",
+    val speed_factor: Float = 1.0f,
+    val speed_effect: String = "normal",
+    val speed_segments: List<com.cabina360.operator.data.presets.SpeedSegment> = emptyList(),
+    val overlay_text: String = "",
+    val overlay_x: Float = 0.0f,
+    val overlay_y: Float = -0.82f,
+    val overlay_scale: Float = 0.55f,
+    val overlay_opacity: Float = 0.92f,
+    val overlay_font: String = "SANS",
+    val overlay_color: String = "#FFFFFF",
+    val sticker: String = "NONE",
+    val sticker_x: Float = 0.72f,
+    val sticker_y: Float = 0.72f,
+    val sticker_scale: Float = 0.35f,
+    val frame_style: String = "NONE",
+    val design: OverlayTemplate = OverlayTemplate(),
+    val overlay_asset_id: String = "",
+    val audio_asset_id: String = "",
+    val audio_name: String = "",
+    val audio_music_volume: Float = 0.7f,
+    val audio_mic_volume: Float = 0.85f,
+    val audio_start_seconds: Float = 0f,
+    val audio_end_seconds: Float = 0f,
+    val audio_fade_in_seconds: Float = 0.5f,
+    val audio_fade_out_seconds: Float = 0.8f,
+    val cover_asset_id: String = "",
+    val final_asset_id: String = "",
+    val boomerang_enabled: Boolean = false,
+    val motion_sensor_enabled: Boolean = false,
 )
 
 data class PendingCapture(val id: String, val file: File)
@@ -37,14 +74,24 @@ class CaptureRepository(
     private val videoDao: VideoDao,
     private val tokenDao: ReservedTokenDao,
     private val syncCoordinator: SyncCoordinator,
+    private val presetRepository: RecordingPresetRepository,
 ) {
     private val root = File(context.filesDir, "events")
     private val json = Json { ignoreUnknownKeys = true }
 
     fun observeEvent(eventId: String): Flow<LocalEvent?> = eventDao.observeById(eventId)
     fun observeVideos(eventId: String): Flow<List<LocalVideo>> = videoDao.observeForEvent(eventId)
+    fun observeVideo(videoId: String): Flow<LocalVideo?> = videoDao.observeById(videoId)
 
-    suspend fun settings(eventId: String): CaptureSettings = withContext(Dispatchers.IO) {
+    private val activePresets = mutableMapOf<String, EventRecordingPreset>()
+
+    suspend fun settings(eventId: String, presetId: String? = null): CaptureSettings = withContext(Dispatchers.IO) {
+        val preset = presetId?.let { presetRepository.get(it) }?.takeIf { it.eventId == eventId }
+        if (preset != null) {
+            activePresets[eventId] = preset
+            return@withContext preset.toCaptureSettings()
+        }
+        activePresets.remove(eventId)
         eventDao.getById(eventId)?.settingsJson?.let {
             runCatching { json.decodeFromString<CaptureSettings>(it) }.getOrNull()
         } ?: CaptureSettings()
@@ -66,6 +113,11 @@ class CaptureRepository(
                 publicToken = token?.publicToken,
                 captureState = "RECORDING",
                 createdAt = Instant.now().toString(),
+                processingConfigJson = activePresets[eventId]
+                    ?.toCaptureSettings()
+                    ?.let(json::encodeToString)
+                    ?: eventDao.getById(eventId)?.settingsJson
+                    ?: "{}",
             ),
         )
         PendingCapture(id, staging)
@@ -93,15 +145,60 @@ class CaptureRepository(
             publicUrl = pendingVideo?.publicUrl,
             publicToken = pendingVideo?.publicToken,
             captureState = "SAVED",
-            processingState = "PENDING",
-            uploadState = "PENDING",
+            processingState = "AWAITING_APPROVAL",
+            uploadState = "AWAITING_APPROVAL",
             durationMs = durationMs,
             sizeBytes = destination.length(),
             createdAt = Instant.now().toString(),
+            processingConfigJson = pendingVideo?.processingConfigJson?.takeUnless { it == "{}" }
+                ?: eventDao.getById(eventId)?.settingsJson
+                ?: "{}",
         )
         videoDao.upsert(video)
-        syncCoordinator.enqueueProcessing(video.id)
         video
+    }
+
+    suspend fun approve(videoId: String): LocalVideo = withContext(Dispatchers.IO) {
+        val video = requireNotNull(videoDao.get(videoId)) { "La captura ya no está disponible." }
+        require(video.processingState == "AWAITING_APPROVAL") { "La captura ya fue aceptada." }
+        val approved = video.copy(
+            status = "SAVED",
+            processingState = "PENDING",
+            uploadState = "PENDING",
+            lastError = null,
+        )
+        videoDao.upsert(approved)
+        syncCoordinator.enqueueProcessing(videoId)
+        approved
+    }
+
+    suspend fun discard(videoId: String, releaseToken: Boolean = true) = withContext(Dispatchers.IO) {
+        val video = videoDao.get(videoId) ?: return@withContext
+        val directory = listOfNotNull(video.localPath, video.originalPath, video.finalPath)
+            .map(::File)
+            .firstOrNull()
+            ?.parentFile
+        val rootPath = root.canonicalFile.toPath()
+        if (directory != null && directory.canonicalFile.toPath().startsWith(rootPath)) {
+            directory.deleteRecursively()
+        }
+        if (releaseToken) tokenDao.release(videoId)
+        videoDao.delete(videoId)
+    }
+
+    suspend fun retryDelivery(videoId: String) = withContext(Dispatchers.IO) {
+        val video = requireNotNull(videoDao.get(videoId)) { "El video ya no está disponible." }
+        when {
+            video.processingState == "FAILED" -> {
+                videoDao.upsert(video.copy(status = "SAVED", processingState = "PENDING", uploadState = "PENDING", lastError = null))
+                syncCoordinator.enqueueProcessing(videoId)
+            }
+            video.uploadState == "FAILED" && video.processingState == "COMPLETED" -> {
+                videoDao.upsert(video.copy(status = "PENDING_UPLOAD", uploadState = "PENDING", lastError = null))
+                syncCoordinator.enqueueUpload(videoId)
+            }
+            else -> error("Este video no necesita reintento.")
+        }
     }
 
     suspend fun fail(eventId: String, capture: PendingCapture, message: String) = withContext(Dispatchers.IO) {
@@ -130,12 +227,11 @@ class CaptureRepository(
                             originalPath = original.absolutePath,
                             status = "SAVED",
                             captureState = "SAVED",
-                            processingState = "PENDING",
-                            uploadState = "PENDING",
+                            processingState = "AWAITING_APPROVAL",
+                            uploadState = "AWAITING_APPROVAL",
                             sizeBytes = original.length(),
                         ),
                     )
-                    syncCoordinator.enqueueProcessing(video.id)
                 } else {
                     videoDao.upsert(video.copy(status = "FAILED", captureState = "FAILED", lastError = "La captura interrumpida no contiene un archivo recuperable."))
                 }
@@ -164,6 +260,24 @@ class CaptureRepository(
 
     companion object { const val MIN_FREE_BYTES = 250L * 1024 * 1024 }
 }
+
+private fun EventRecordingPreset.toCaptureSettings() = CaptureSettings(
+    duration_seconds = recordingDurationSeconds,
+    capture_mode = captureMode,
+    effect_mode = if (boomerangEnabled) "BOOMERANG" else "NORMAL",
+    speed_effect = speedEffect,
+    speed_segments = speedSegments,
+    design = overlayTemplate,
+    overlay_asset_id = overlayId.orEmpty(),
+    audio_asset_id = musicAssetId.orEmpty(),
+    audio_name = musicName.orEmpty(),
+    audio_start_seconds = (musicStartMs ?: 0L) / 1_000f,
+    audio_end_seconds = (musicEndMs ?: 0L) / 1_000f,
+    cover_asset_id = coverImageId.orEmpty(),
+    final_asset_id = finalImageId.orEmpty(),
+    boomerang_enabled = boomerangEnabled,
+    motion_sensor_enabled = motionSensorEnabled,
+)
 
 object AtomicCaptureFile {
     fun finalize(source: File, destination: File) {

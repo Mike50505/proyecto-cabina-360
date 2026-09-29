@@ -5,6 +5,10 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.cabina360.operator.ui.AppRoot
@@ -21,6 +25,17 @@ class MainActivity : ComponentActivity() {
             CabinaTheme {
                 val auth: AuthViewModel = viewModel(factory = AppViewModelFactory(container))
                 val state by auth.state.collectAsStateWithLifecycle()
+                val kioskMode by container.preferences.kioskMode.collectAsState(initial = false)
+                DisposableEffect(kioskMode) {
+                    val controller = WindowInsetsControllerCompat(window, window.decorView)
+                    if (kioskMode) {
+                        controller.hide(WindowInsetsCompat.Type.systemBars())
+                        controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                    } else {
+                        controller.show(WindowInsetsCompat.Type.systemBars())
+                    }
+                    onDispose { }
+                }
                 AppRoot(container, auth, state)
             }
         }

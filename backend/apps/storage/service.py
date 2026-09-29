@@ -41,6 +41,19 @@ class StorageService:
         )
 
     @staticmethod
+    def processed_video_key(operator_id, event_id, video_id) -> str:
+        return str(
+            PurePosixPath(
+                "operators",
+                str(operator_id),
+                "events",
+                str(event_id),
+                "videos",
+                f"{video_id}.processed.mp4",
+            )
+        )
+
+    @staticmethod
     def thumbnail_key(operator_id, event_id, video_id) -> str:
         return str(
             PurePosixPath(
@@ -50,6 +63,19 @@ class StorageService:
                 str(event_id),
                 "thumbnails",
                 f"{video_id}.jpg",
+            )
+        )
+
+    @staticmethod
+    def branding_asset_key(operator_id, event_id, asset_id: str) -> str:
+        return str(
+            PurePosixPath(
+                "operators",
+                str(operator_id),
+                "events",
+                str(event_id),
+                "branding",
+                asset_id,
             )
         )
 

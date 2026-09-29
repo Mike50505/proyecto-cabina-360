@@ -2,10 +2,31 @@ package com.cabina360.operator.data.remote
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import com.cabina360.operator.data.video.OverlayTemplate
+import com.cabina360.operator.data.presets.SpeedSegment
 
 @Serializable data class LoginRequest(val email: String, val password: String)
+@Serializable data class GoogleLoginRequest(@SerialName("id_token") val idToken: String)
+@Serializable data class RegisterRequest(
+    val email: String,
+    val password: String,
+    @SerialName("confirm_password") val confirmPassword: String,
+    @SerialName("first_name") val firstName: String,
+    @SerialName("last_name") val lastName: String = "",
+    @SerialName("operator_name") val operatorName: String,
+)
 @Serializable data class RefreshRequest(val refresh: String)
 @Serializable data class LogoutRequest(val refresh: String)
+@Serializable data class UpdateProfileRequest(
+    @SerialName("first_name") val firstName: String,
+    @SerialName("last_name") val lastName: String,
+)
+@Serializable data class ChangePasswordRequest(
+    @SerialName("current_password") val currentPassword: String,
+    @SerialName("new_password") val newPassword: String,
+    @SerialName("confirm_password") val confirmPassword: String,
+)
+@Serializable data class PasswordResetRequest(val email: String)
 @Serializable data class TokenResponse(val access: String, val refresh: String? = null)
 @Serializable data class UserDto(
     val id: String,
@@ -13,7 +34,7 @@ import kotlinx.serialization.Serializable
     @SerialName("first_name") val firstName: String,
     @SerialName("last_name") val lastName: String,
 )
-@Serializable data class OperatorDto(val id: String, val name: String, val role: String)
+@Serializable data class OperatorDto(val id: String, val name: String, val role: String, val phone: String = "")
 @Serializable data class LoginResponse(
     val access: String,
     val refresh: String,
@@ -23,12 +44,48 @@ import kotlinx.serialization.Serializable
 
 @Serializable data class EventTypeDto(val id: String, val code: String, val name: String, val icon: String = "")
 @Serializable data class EventSettingsDto(
+    @SerialName("capture_mode") val captureMode: String = "360",
     val resolution: String = "1080p",
     @SerialName("camera_id") val cameraId: String = "back-main",
     @SerialName("bitrate_mode") val bitrateMode: String = "AUTOMATIC",
+    val bitrate: Int? = null,
     @SerialName("duration_seconds") val durationSeconds: Int = 8,
     @SerialName("countdown_seconds") val countdownSeconds: Int = 3,
     val orientation: String = "PORTRAIT",
+    @SerialName("effect_mode") val effectMode: String = "NORMAL",
+    @SerialName("speed_factor") val speedFactor: Float = 1.0f,
+    @SerialName("speed_effect") val speedEffect: String = "normal",
+    @SerialName("speed_segments") val speedSegments: List<SpeedSegment> = emptyList(),
+    @SerialName("overlay_text") val overlayText: String = "",
+    @SerialName("overlay_x") val overlayX: Float = 0.0f,
+    @SerialName("overlay_y") val overlayY: Float = -0.82f,
+    @SerialName("overlay_scale") val overlayScale: Float = 0.55f,
+    @SerialName("overlay_opacity") val overlayOpacity: Float = 0.92f,
+    @SerialName("overlay_font") val overlayFont: String = "SANS",
+    @SerialName("overlay_color") val overlayColor: String = "#FFFFFF",
+    val sticker: String = "NONE",
+    @SerialName("sticker_x") val stickerX: Float = 0.72f,
+    @SerialName("sticker_y") val stickerY: Float = 0.72f,
+    @SerialName("sticker_scale") val stickerScale: Float = 0.35f,
+    @SerialName("frame_style") val frameStyle: String = "NONE",
+    val design: OverlayTemplate = OverlayTemplate(),
+    @SerialName("overlay_asset_id") val overlayAssetId: String = "",
+    @SerialName("cover_asset_id") val coverAssetId: String = "",
+    @SerialName("final_asset_id") val finalAssetId: String = "",
+    @SerialName("overlay_image_x") val overlayImageX: Float = 0.72f,
+    @SerialName("overlay_image_y") val overlayImageY: Float = -0.72f,
+    @SerialName("overlay_image_scale") val overlayImageScale: Float = 0.22f,
+    @SerialName("overlay_image_opacity") val overlayImageOpacity: Float = 0.92f,
+    @SerialName("audio_asset_id") val audioAssetId: String = "",
+    @SerialName("audio_name") val audioName: String = "",
+    @SerialName("audio_music_volume") val audioMusicVolume: Float = 0.7f,
+    @SerialName("audio_mic_volume") val audioMicVolume: Float = 0.85f,
+    @SerialName("audio_start_seconds") val audioStartSeconds: Float = 0f,
+    @SerialName("audio_end_seconds") val audioEndSeconds: Float = 0f,
+    @SerialName("audio_fade_in_seconds") val audioFadeInSeconds: Float = 0.5f,
+    @SerialName("audio_fade_out_seconds") val audioFadeOutSeconds: Float = 0.8f,
+    @SerialName("boomerang_enabled") val boomerangEnabled: Boolean = false,
+    @SerialName("motion_sensor_enabled") val motionSensorEnabled: Boolean = false,
 )
 @Serializable data class CreateEventRequest(
     val name: String,
@@ -37,6 +94,11 @@ import kotlinx.serialization.Serializable
     @SerialName("event_date") val eventDate: String,
     val settings: EventSettingsDto = EventSettingsDto(),
     @SerialName("token_pool_size") val tokenPoolSize: Int = 10,
+)
+@Serializable data class UpdateEventRequest(
+    val name: String,
+    @SerialName("event_type") val eventType: String,
+    val settings: EventSettingsDto,
 )
 @Serializable data class EventDto(
     val id: String,
@@ -50,6 +112,12 @@ import kotlinx.serialization.Serializable
     @SerialName("public_url") val publicUrl: String,
     @SerialName("updated_at") val updatedAt: String,
     @SerialName("reserved_video_tokens") val reservedVideoTokens: List<ReservedVideoTokenDto> = emptyList(),
+    @SerialName("available_branding_asset_ids") val availableBrandingAssetIds: List<String> = emptyList(),
+)
+@Serializable data class BrandingAssetDto(
+    @SerialName("asset_id") val assetId: String,
+    @SerialName("mime_type") val mimeType: String,
+    @SerialName("size_bytes") val sizeBytes: Long,
 )
 @Serializable data class ReservedVideoTokenDto(
     val id: String,
@@ -68,6 +136,12 @@ import kotlinx.serialization.Serializable
     val sha256: String,
     @SerialName("mime_type") val mimeType: String = "video/mp4",
     @SerialName("duration_ms") val durationMs: Long,
+    @SerialName("processing_config") val processingConfig: UploadProcessingConfigDto = UploadProcessingConfigDto(),
+)
+@Serializable data class UploadProcessingConfigDto(
+    @SerialName("effect_mode") val effectMode: String = "NORMAL",
+    @SerialName("preserve_audio") val preserveAudio: Boolean = false,
+    val bitrate: Int? = null,
 )
 @Serializable data class UploadPartDto(
     val number: Int,
@@ -76,6 +150,13 @@ import kotlinx.serialization.Serializable
     val sha256: String,
 )
 @Serializable data class UploadedVideoDto(
+    val id: String,
+    val status: String,
+    @SerialName("public_token") val publicToken: String,
+    @SerialName("public_url") val publicUrl: String,
+)
+
+@Serializable data class VideoDto(
     val id: String,
     val status: String,
     @SerialName("public_token") val publicToken: String,

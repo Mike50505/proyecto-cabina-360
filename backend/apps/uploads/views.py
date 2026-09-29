@@ -8,6 +8,7 @@ from rest_framework.views import APIView
 
 from apps.operators.permissions import IsActiveOperatorMember
 from apps.operators.services import membership_for_user
+from apps.core.throttles import UploadCreateRateThrottle
 
 from .models import UploadSession
 from .parsers import OctetStreamParser
@@ -37,6 +38,8 @@ class OperatorUploadMixin:
 
 
 class UploadCreateView(OperatorUploadMixin, APIView):
+    throttle_classes = (UploadCreateRateThrottle,)
+
     def post(self, request):
         idempotency_key = request.headers.get("Idempotency-Key", "").strip()
         if not idempotency_key or len(idempotency_key) > 128:
@@ -112,4 +115,3 @@ class UploadAbortView(OperatorUploadMixin, APIView):
     def post(self, request, upload_id):
         session = abort_upload_session(self.get_upload(request, upload_id))
         return Response(UploadSessionSerializer(session).data)
-

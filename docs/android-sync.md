@@ -10,7 +10,10 @@ Video 16: PROCESANDO
 Video 15: SUBIENDO
 ```
 
-La primera implementación limita el procesamiento pesado a uno y las subidas a una. La concurrencia podrá configurarse después de medir CPU, temperatura, memoria y disco.
+El procesamiento pesado local se limita a una transformación simultánea mediante un
+semáforo compartido por `SyncRepository`; las subidas permanecen independientes y
+pueden continuar mientras otra captura se procesa. Esto evita picos de CPU, memoria
+y espacio temporal antes de medir la concurrencia óptima en dispositivos objetivo.
 
 ## Persistencia de captura
 
@@ -59,6 +62,8 @@ Los fallos conservan el último estado durable y un código interpretable. No se
 ## WorkManager
 
 - Un trabajo de procesamiento único por UUID produce el archivo final.
+- Reversa y boomerang viajan como configuración inmutable con la subida y se procesan
+  en el worker FFmpeg; Android conserva captura y sincronización offline.
 - Un trabajo de subida único por UUID usa `ExistingWorkPolicy.KEEP` para evitar duplicados.
 - Las restricciones de red se construyen desde DataStore: `UNMETERED` para solo Wi-Fi y `CONNECTED` para cualquier red.
 - Los errores temporales devuelven `retry()` con backoff exponencial.
@@ -106,4 +111,3 @@ La tarea de limpieza solo considera videos con `uploadState=UPLOADED`, confirmac
 - Llenar el almacenamiento durante captura y procesamiento.
 - Agotar tokens QR sin conexión.
 - Restaurar trabajos cuando WorkManager haya perdido historial pero Room conserve el estado.
-

@@ -92,10 +92,12 @@ Salida: al recuperar Internet, los videos llegan una sola vez y Android los conf
 
 ## 8. Entrega pública
 
-Estado: en implementación. El procesamiento, las miniaturas, la galería, la página
-individual, las respuestas Range, el registro mínimo de accesos, QR Android y la
-delegación protegida de archivos a Caddy ya están en código; falta la verificación
-completa en un entorno con Docker, servicios activos y dispositivos físicos.
+Estado: recorrido funcional validado desde un dispositivo Android físico contra el
+backend local: creación de evento, captura, sincronización, galería pública,
+reproducción y descarga. La delegación protegida a Caddy continúa pendiente de una
+prueba específica en Docker. Android vuelve a consultar el estado remoto después de
+la subida y muestra pendiente, subiendo, procesando, listo o expirado; cuando está
+listo ofrece QR individual, apertura del enlace público y la acción Compartir.
 
 - Miniaturas con Celery y FFmpeg/ffprobe.
 - Galería mobile-first, QR y página individual.
@@ -106,18 +108,59 @@ Salida: otro teléfono escanea, reproduce, busca y descarga el video.
 
 ## 9. Retención, operación y hardening
 
-- Expiración y eliminación idempotente.
-- Backups y restauración probada de PostgreSQL y medios.
-- Límites, rate limiting, cabeceras, observabilidad y recuperación de disco lleno.
+Estado: en implementación. La expiración y eliminación idempotente ya están en código
+y cubiertas por pruebas automatizadas, incluida la recuperación tras un fallo de
+almacenamiento. También se añadieron límites de frecuencia compartidos mediante
+Redis para autenticación, mutaciones, subidas y acceso público. Existen scripts de
+backup/restauración con checksums y automatización systemd; falta ejecutar el
+simulacro real en un host con Docker. El backend ya reserva espacio operativo,
+responde `507` antes de llenar el disco y expone healthcheck y métricas protegidas.
+
+- Expiración y eliminación idempotente. Implementada.
+- Backups de PostgreSQL y medios, restauración y timer implementados; simulacro real
+  pendiente.
+- Límites y rate limiting. Implementados el límite de frecuencia y el umbral global
+  de disco; continúan pendientes los límites del proxy.
+- Healthcheck de capacidad y métricas operativas protegidas implementados; pendiente
+  conectarlos a un sistema externo de alertas.
+- Cabeceras y validación operativa de recuperación de disco lleno.
 - Prueba completa de aceptación y documentación de despliegue Debian.
 
 Salida: el MVP satisface el recorrido definido en `mvp-scope.md`.
 
 ## 10. Experiencia de video
 
+Estado: sexto incremento implementado. Android ya conserva por video una copia
+inmutable de la configuración de procesamiento, dispone de una interfaz modular
+`VideoEffect` y exporta cámara lenta a 0.5x mediante Media3 Transformer. Los eventos
+nuevos permiten elegir entre video normal y cámara lenta y añadir una firma de texto
+normalizada que se adapta a portrait y landscape. También admiten un logo PNG, JPG o
+WebP de hasta 5 MB, copiado al almacenamiento privado, identificado por SHA-256 y
+sincronizado mediante endpoints autenticados para los demás dispositivos. La
+exportación combina velocidad, texto y logo en una sola transformación y el original
+nunca se reemplaza. Reversa y boomerang se procesan de forma idempotente con FFmpeg
+después de la subida, mantienen el original separado y quedan limitados a clips de 15
+segundos para acotar memoria. Ya existe el patrón compuesto `NORMAL_SLOW_REVERSE`,
+que divide la captura entre ritmo normal y cámara lenta y agrega la reversa del
+resultado. La creación usa un asistente separado para identidad, video y diseño;
+el panel del evento permite volver a editar las tres etapas. CameraX aplica lente,
+720p/1080p, temporizador y bitrate, con respaldo a la cámara principal si no existe
+gran angular. El editor ofrece texto posicionable con tamaño, fuente y color,
+stickers posicionables y escalables, marcos y vista previa. El configurador inicial
+de diseño fue reemplazado por un canvas táctil 9:16 con múltiples elementos,
+arrastre, pinch-to-scale, rotación, snap con guías y respuesta háptica, orden de
+capas, duplicado, borrado y un historial de deshacer/rehacer. La plantilla usa
+coordenadas normalizadas, aparece sobre la cámara y se reconstruye en el video final.
+El catálogo ya consume los 9 marcos de `Marcos/`, los 10 PNG de `stikers/` y las 58
+fuentes empaquetadas en `fuentes/`; no usa símbolos provisionales ni descargas web.
+También incluye presets rápidos integrados para 360 compuesto, cámara lenta y
+boomerang, además de las plantillas personalizadas guardadas por el operador.
+
 - Efectos medidos sobre dispositivos objetivo.
-- Overlays normalizados, marcos y texto.
-- Presets y concurrencia controlada.
+- Overlays normalizados de texto, imagen, stickers y marcos implementados.
+- Presets y concurrencia controlada. Los presets rápidos están integrados en Android
+  y el procesamiento pesado local se serializa para evitar picos de CPU, memoria y
+  espacio temporal; queda pendiente medir el límite óptimo por dispositivo.
 - Pruebas térmicas, de rendimiento y calidad de salida.
 
 Esta etapa amplía el producto después de asegurar la captura y sincronización.

@@ -10,19 +10,35 @@ import com.cabina360.operator.data.remote.CreateEventRequest
 import com.cabina360.operator.data.remote.EventDto
 import com.cabina360.operator.data.remote.EventTypeDto
 import com.cabina360.operator.data.remote.LoginRequest
+import com.cabina360.operator.data.remote.RegisterRequest
+import com.cabina360.operator.data.remote.GoogleLoginRequest
 import com.cabina360.operator.data.remote.LogoutRequest
 import com.cabina360.operator.data.remote.SessionProfile
 import com.cabina360.operator.data.remote.SubscriptionDto
+import com.cabina360.operator.data.remote.EventSettingsDto
+import com.cabina360.operator.data.remote.UpdateEventRequest
+import com.cabina360.operator.data.remote.UpdateProfileRequest
+import com.cabina360.operator.data.remote.ChangePasswordRequest
+import com.cabina360.operator.data.remote.PasswordResetRequest
 import com.cabina360.operator.data.security.SecureTokenStore
 import com.cabina360.operator.data.security.SessionTokens
+import com.cabina360.operator.data.video.BrandingAssetStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.encodeToString
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
+import okhttp3.RequestBody.Companion.asRequestBody
 
 interface AuthRepository {
     val hasSession: Boolean
     suspend fun login(email: String, password: String): SessionProfile
+    suspend fun googleLogin(idToken: String): SessionProfile
+    suspend fun register(email: String, password: String, confirmation: String, firstName: String, lastName: String, operatorName: String): SessionProfile
     suspend fun profile(): SessionProfile
+    suspend fun updateProfile(firstName: String, lastName: String): SessionProfile
+    suspend fun changePassword(current: String, next: String, confirmation: String)
+    suspend fun requestPasswordReset(email: String)
     suspend fun logout()
 }
 
@@ -30,7 +46,9 @@ interface EventRepository {
     fun observeEvents(): Flow<List<LocalEvent>>
     suspend fun refresh()
     suspend fun eventTypes(): List<EventTypeDto>
+    suspend fun details(eventId: String): EventDto
     suspend fun create(request: CreateEventRequest): EventDto
+    suspend fun update(eventId: String, name: String, eventType: String, settings: EventSettingsDto): EventDto
 }
 
 interface SubscriptionRepository { suspend fun get(): SubscriptionDto }
@@ -48,9 +66,33 @@ class DefaultAuthRepository(
         return SessionProfile(response.user, response.operator)
     }
 
+    override suspend fun googleLogin(idToken: String): SessionProfile {
+        val response = api.googleLogin(GoogleLoginRequest(idToken))
+        tokenStore.write(SessionTokens(response.access, response.refresh))
+        return SessionProfile(response.user, response.operator)
+    }
+
+    override suspend fun register(email: String, password: String, confirmation: String, firstName: String, lastName: String, operatorName: String): SessionProfile {
+        val response = api.register(RegisterRequest(email.trim(), password, confirmation, firstName.trim(), lastName.trim(), operatorName.trim()))
+        return SessionProfile(response.user, response.operator)
+    }
+
     override suspend fun profile(): SessionProfile {
         val response = api.me()
         return SessionProfile(response.user, response.operator)
+    }
+
+    override suspend fun updateProfile(firstName: String, lastName: String): SessionProfile {
+        val response = api.updateProfile(UpdateProfileRequest(firstName.trim(), lastName.trim()))
+        return SessionProfile(response.user, response.operator)
+    }
+
+    override suspend fun changePassword(current: String, next: String, confirmation: String) {
+        api.changePassword(ChangePasswordRequest(current, next, confirmation))
+    }
+
+    override suspend fun requestPasswordReset(email: String) {
+        api.requestPasswordReset(PasswordResetRequest(email.trim()))
     }
 
     override suspend fun logout() {
@@ -65,23 +107,59 @@ class DefaultEventRepository(
     private val api: CabinaApi,
     private val dao: EventDao,
     private val tokenDao: ReservedTokenDao,
+    private val brandingAssets: BrandingAssetStore,
 ) : EventRepository {
     override fun observeEvents() = dao.observeAll()
 
     override suspend fun refresh() {
-        dao.replaceAll(api.events().map(EventDto::toLocal))
+        val events = api.events()
+        events.forEach { event -> runCatching { synchronizeBranding(event) } }
+        dao.replaceAll(events.map(EventDto::toLocal))
     }
 
     override suspend fun eventTypes() = api.eventTypes()
 
+    override suspend fun details(eventId: String) = api.event(eventId)
+
     override suspend fun create(request: CreateEventRequest): EventDto {
         val created = api.createEvent(request)
+        runCatching { synchronizeBranding(created) }
         val started = api.startEvent(created.id)
         tokenDao.upsertAll(started.reservedVideoTokens.map { token ->
             LocalReservedToken(token.id, started.id, token.publicToken, token.publicUrl, token.status)
         })
         refresh()
         return started
+    }
+
+    override suspend fun update(
+        eventId: String,
+        name: String,
+        eventType: String,
+        settings: EventSettingsDto,
+    ): EventDto {
+        val updated = api.updateEvent(eventId, UpdateEventRequest(name.trim(), eventType, settings))
+        runCatching { synchronizeBranding(updated) }
+        refresh()
+        return updated
+    }
+
+    private suspend fun synchronizeBranding(event: EventDto) {
+        setOf(event.settings.overlayAssetId, event.settings.coverAssetId, event.settings.finalAssetId).filter(String::isNotBlank).forEach { assetId ->
+            val availableRemotely = assetId in event.availableBrandingAssetIds
+            if (brandingAssets.contains(assetId) && !availableRemotely) {
+                val file = brandingAssets.fileFor(assetId)
+                val body = file.asRequestBody("application/octet-stream".toMediaType())
+                val part = MultipartBody.Part.createFormData("file", "$assetId.image", body)
+                api.putBrandingAsset(event.id, assetId, part)
+            } else if (!brandingAssets.contains(assetId) && availableRemotely) {
+                val response = api.brandingAsset(event.id, assetId)
+                if (!response.isSuccessful) return@forEach
+                response.body()?.use { body ->
+                    brandingAssets.importDownloaded(assetId, body.byteStream())
+                }
+            }
+        }
     }
 }
 

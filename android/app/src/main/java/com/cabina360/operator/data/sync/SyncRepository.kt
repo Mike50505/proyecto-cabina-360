@@ -18,10 +18,13 @@ import com.cabina360.operator.data.local.ReservedTokenDao
 import com.cabina360.operator.data.local.UploadTask
 import com.cabina360.operator.data.local.UploadTaskDao
 import com.cabina360.operator.data.local.VideoDao
+import com.cabina360.operator.data.video.DefaultVideoProcessor
+import com.cabina360.operator.data.video.VideoProcessingPlan
 import com.cabina360.operator.data.preferences.OperatorPreferences
 import com.cabina360.operator.data.remote.CabinaApi
 import com.cabina360.operator.data.remote.ReserveTokensRequest
 import com.cabina360.operator.data.remote.UploadCreateRequest
+import com.cabina360.operator.data.remote.UploadProcessingConfigDto
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
@@ -29,21 +32,43 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
 import retrofit2.HttpException
 import java.io.File
-import java.io.FileInputStream
-import java.io.FileOutputStream
 import java.io.RandomAccessFile
 import java.security.MessageDigest
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.Semaphore
 
 class SyncRepository(
     private val api: CabinaApi,
     private val videoDao: VideoDao,
     private val uploadDao: UploadTaskDao,
     private val tokenDao: ReservedTokenDao,
+    private val videoProcessor: DefaultVideoProcessor,
 ) {
-    suspend fun process(videoId: String): Boolean = withContext(Dispatchers.IO) {
+    suspend fun refreshEventStatuses(eventId: String) = withContext(Dispatchers.IO) {
+        api.eventVideos(eventId).forEach { remote ->
+            videoDao.updateRemoteStatus(remote.id, remote.status, remote.publicUrl, remote.publicToken)
+        }
+    }
+
+    suspend fun refreshStatus(videoId: String) = withContext(Dispatchers.IO) {
+        val remote = api.video(videoId)
+        videoDao.updateRemoteStatus(remote.id, remote.status, remote.publicUrl, remote.publicToken)
+    }
+
+    suspend fun process(videoId: String): Boolean {
+        // Media3/FFmpeg can briefly use all CPU cores and several times the input
+        // size on disk. Keep heavy renders serial while allowing uploads to continue.
+        processingGate.acquire()
+        return try {
+            processInternal(videoId)
+        } finally {
+            processingGate.release()
+        }
+    }
+
+    private suspend fun processInternal(videoId: String): Boolean = withContext(Dispatchers.IO) {
         val video = videoDao.get(videoId) ?: return@withContext false
         val original = video.originalPath?.let(::File) ?: return@withContext fail(video, "Falta el archivo original.")
         if (!original.isFile || original.length() == 0L) return@withContext fail(video, "El archivo original no está disponible.")
@@ -51,7 +76,8 @@ class SyncRepository(
         val finalFile = File(original.parentFile, "${video.id}_final.mp4")
         val staging = File(original.parentFile, "${video.id}.processing.mp4")
         runCatching {
-            FileInputStream(original).use { input -> FileOutputStream(staging).use { output -> input.copyTo(output); output.fd.sync() } }
+            staging.delete()
+            videoProcessor.process(original, staging, video.processingConfigJson)
             AtomicCaptureFile.finalize(staging, finalFile)
             videoDao.upsert(
                 video.copy(
@@ -97,6 +123,13 @@ class SyncRepository(
                     sizeBytes = file.length(),
                     sha256 = digest,
                     durationMs = video.durationMs.coerceAtLeast(1),
+                    processingConfig = VideoProcessingPlan.fromJson(video.processingConfigJson).let { plan ->
+                        UploadProcessingConfigDto(
+                            effectMode = plan.effectMode,
+                            preserveAudio = plan.audioAssetId.isNotBlank(),
+                            bitrate = plan.bitrate,
+                        )
+                    },
                 ),
             )
         }
@@ -124,7 +157,7 @@ class SyncRepository(
         videoDao.upsert(
             video.copy(
                 sha256 = digest,
-                status = "UPLOADED",
+                status = completed.video.status,
                 uploadState = "UPLOADED",
                 publicUrl = completed.video.publicUrl,
                 uploadedAt = Instant.now().toString(),
@@ -137,6 +170,17 @@ class SyncRepository(
 
     suspend fun pendingProcessing() = videoDao.pendingProcessing()
     suspend fun pendingUploads() = videoDao.pendingUploads()
+
+    suspend fun deleteRemote(videoId: String) = withContext(Dispatchers.IO) {
+        val response = api.deleteVideo(videoId)
+        if (!response.isSuccessful && response.code() != 404) {
+            throw HttpException(response)
+        }
+    }
+
+    suspend fun forgetUpload(videoId: String) = withContext(Dispatchers.IO) {
+        uploadDao.delete(videoId)
+    }
 
     suspend fun cleanup(retentionDays: Int) = withContext(Dispatchers.IO) {
         if (retentionDays == 0) return@withContext
@@ -173,6 +217,10 @@ class SyncRepository(
         }
         digest.digest().toHex()
     }
+
+    companion object {
+        private val processingGate = Semaphore(1, true)
+    }
 }
 
 class SyncCoordinator(private val context: Context, private val preferences: OperatorPreferences) {
@@ -182,7 +230,7 @@ class SyncCoordinator(private val context: Context, private val preferences: Ope
         val request = OneTimeWorkRequestBuilder<ProcessingWorker>()
             .setInputData(androidx.work.workDataOf(VIDEO_ID to videoId))
             .build()
-        workManager.enqueueUniqueWork("process-$videoId", ExistingWorkPolicy.KEEP, request)
+        workManager.enqueueUniqueWork("process-$videoId", ExistingWorkPolicy.REPLACE, request)
     }
 
     suspend fun enqueueUpload(videoId: String) {
@@ -195,7 +243,7 @@ class SyncCoordinator(private val context: Context, private val preferences: Ope
             .setConstraints(constraints)
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
             .build()
-        workManager.enqueueUniqueWork("upload-$videoId", ExistingWorkPolicy.KEEP, request)
+        workManager.enqueueUniqueWork("upload-$videoId", ExistingWorkPolicy.REPLACE, request)
     }
 
     fun scheduleCleanup() {
@@ -203,6 +251,11 @@ class SyncCoordinator(private val context: Context, private val preferences: Ope
             .setConstraints(Constraints.Builder().setRequiresBatteryNotLow(true).build())
             .build()
         workManager.enqueueUniquePeriodicWork("safe-local-cleanup", androidx.work.ExistingPeriodicWorkPolicy.KEEP, request)
+    }
+
+    suspend fun cancel(videoId: String) = withContext(Dispatchers.IO) {
+        workManager.cancelUniqueWork("process-$videoId").result.get()
+        workManager.cancelUniqueWork("upload-$videoId").result.get()
     }
 
     companion object { const val VIDEO_ID = "video_id" }
@@ -227,7 +280,7 @@ class UploadWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             if (repository.upload(id)) Result.success() else Result.failure()
         } catch (error: Throwable) {
             repository.noteRetry(id, error.message ?: "Error temporal de sincronización")
-            if (error is HttpException && error.code() in setOf(400, 403, 404, 409, 413, 422, 507)) Result.failure()
+            if (error is HttpException && isPermanentUploadError(error.code())) Result.failure()
             else Result.retry()
         }
     }
@@ -249,3 +302,6 @@ internal fun missingPartNumbers(totalBytes: Long, partSize: Int, received: Set<I
     val count = ((totalBytes + partSize - 1) / partSize).toInt()
     return (0 until count).filterNot(received::contains)
 }
+
+internal fun isPermanentUploadError(statusCode: Int): Boolean =
+    statusCode in setOf(400, 403, 404, 409, 413, 422)

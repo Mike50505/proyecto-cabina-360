@@ -90,3 +90,25 @@ class ReservedVideoToken(models.Model):
     def __str__(self) -> str:
         return f"{self.event.name} · {self.status}"
 
+
+class EventBrandingAsset(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    event = models.ForeignKey(
+        Event, on_delete=models.CASCADE, related_name="branding_assets"
+    )
+    asset_id = models.CharField(max_length=64)
+    storage_key = models.CharField(max_length=500)
+    mime_type = models.CharField(max_length=40)
+    size_bytes = models.PositiveBigIntegerField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = (
+            models.UniqueConstraint(
+                fields=("event", "asset_id"), name="unique_event_branding_asset"
+            ),
+        )
+        ordering = ("created_at",)
+
+    def __str__(self) -> str:
+        return f"{self.event.name} · {self.asset_id[:12]}"

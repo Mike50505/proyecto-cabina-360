@@ -1,5 +1,5 @@
 CONTINUIDAD DEL PROYECTO CABINA 360
-Fecha de corte: 18 de septiembre de 2026
+Fecha de corte: 20 de septiembre de 2026
 Directorio: /home/mike/proyecto_cabina360
 
 OBJETIVO
@@ -10,10 +10,12 @@ reanudable y entregar cada video mediante una página pública y un código QR.
 
 ESTADO GENERAL
 
-Fases implementadas en código: 0 a 7.
-Fase actual: 8, entrega pública (implementada casi por completo en código y pendiente
-de validación integral con servicios y dispositivos).
-Fases restantes del roadmap: 8, 9 y 10.
+Fases implementadas en código: 0 a 8, con varios incrementos de Fase 9 y el primer
+incremento de Fase 10.
+Fase actual: validación operativa del MVP y continuación de experiencia de video.
+El código principal funciona y tiene pruebas, pero no debe considerarse listo para
+producción hasta completar las validaciones físicas y de infraestructura descritas
+en la sección LO QUE FALTA.
 
 El roadmap detallado está en docs/roadmap.md.
 Los contratos y decisiones técnicas están en docs/api.md, docs/android-sync.md,
@@ -21,6 +23,47 @@ docs/storage.md y docs/architecture.md.
 
 
 TRABAJO TERMINADO
+
+ÚLTIMO AVANCE - 20 DE SEPTIEMBRE DE 2026
+- Android consulta el estado remoto después de subir cada video y distingue PENDING,
+  UPLOADING, PROCESSING, READY, EXPIRED y ERROR.
+- El panel del evento y la pantalla posterior a la captura muestran el estado real,
+  progreso de subida, QR individual y acciones Abrir y Compartir cuando corresponde.
+- Se añadieron pruebas para presentación, configuración y sincronización del logo;
+  Android suma 21 pruebas aprobadas y assembleDebug finaliza correctamente.
+- Backend completo verificado con 73 pruebas aprobadas y sin migraciones pendientes.
+- La cuenta demo fue comprobada mediante una solicitud real de login con respuesta 200.
+- Docker no está instalado en esta computadora. Para la prueba actual se inició el
+  backend directamente con config.settings.phone, SQLite y Celery eager.
+- IP local detectada durante esta sesión: 192.168.1.90. Puede cambiar por DHCP.
+- Backend local iniciado en http://192.168.1.90:8000 y healthcheck confirmado con 200.
+- APK debug reconstruido con API_BASE_URL=http://192.168.1.90:8000/ en:
+  android/app/build/outputs/apk/debug/app-debug.apk
+- No se instaló automáticamente porque ADB no detectó ningún teléfono conectado y
+  autorizado. El APK debe instalarse manualmente o conectar el teléfono por USB con
+  depuración USB y aceptar la autorización.
+
+REDISEÑO VISUAL ANDROID - PRIMER INCREMENTO
+- Nuevo sistema visual premium en Material 3 con paleta violeta, fondos neutros,
+  contraste accesible, tipografía y radios consistentes, incluido modo oscuro.
+- Login, Inicio, creación de evento, Plan y Cuenta rediseñados.
+- Inicio prioriza una sola llamada a la acción y eventos recientes con estados claros.
+- Panel del evento rediseñado con grabación como acción principal, métricas, QR y
+  estados de sincronización.
+- Componentes reutilizables para acciones destacadas, encabezados y estados.
+- Feedback táctil de 120 ms solo en la acción principal; se evitaron animaciones
+  ornamentales en navegación y acciones frecuentes.
+- El flujo posterior a la captura observa procesamiento y subida en tiempo real,
+  consulta al backend hasta distinguir READY o expiración y ofrece QR individual,
+  apertura del enlace y compartir cuando el video ya está disponible.
+- Los eventos permiten elegir un logo PNG, JPG o WebP de hasta 5 MB. Android lo copia
+  al almacenamiento privado, lo identifica por SHA-256 y lo combina con cámara lenta
+  y texto en una sola exportación Media3 sin reemplazar el original.
+- Los logos se suben y descargan mediante endpoints autenticados, se verifican por
+  firma y checksum, y se eliminan junto con el evento al vencer su retención.
+- Reversa y boomerang están disponibles al crear eventos. Android envía la configuración
+  inmutable y FFmpeg genera el resultado sin audio antes de READY, conservando el
+  original del servidor para reintentos idempotentes.
 
 FASE 0 - CONTRATOS Y ALCANCE
 - Alcance del MVP y criterios de aceptación.
@@ -111,12 +154,30 @@ FASE 8 - ENTREGA PÚBLICA (INCREMENTO INICIAL)
 - QR general del evento y QR individual local en Android.
 - Configuración de exportación de esquemas Room.
 - Corrección del contrato de tokens Android AVAILABLE/ASSIGNED.
+- Recorrido funcional validado desde un teléfono físico: creación de evento, captura,
+  sincronización, reproducción y descarga web.
+
+FASE 9 - RETENCIÓN (INCREMENTO INICIAL)
+- Tarea periódica para expirar eventos al alcanzar retention_until.
+- Desactivación inmediata del acceso público y expiración de videos y tokens.
+- Eliminación idempotente de videos, miniaturas, partes temporales y portada.
+- Conservación de PENDING_DELETE y reintento después de fallos de almacenamiento.
+- Programación de las tareas mediante Celery Beat.
+- Pruebas de expiración, borrado repetido y recuperación después de fallo.
+- Rate limiting compartido en Redis para login/refresh, eventos, creación de uploads,
+  páginas públicas, streaming, miniaturas y descargas.
+- Respuestas 429 con Retry-After y tasas configurables mediante variables de entorno.
+- Scripts consistentes de backup y restauración de PostgreSQL y medios con checksums.
+- Timer systemd para respaldo diario y guía en docs/operations.md.
+- Reserva global MIN_FREE_STORAGE_BYTES antes de iniciar, escribir o componer uploads.
+- Respuesta 507 recuperable y reintento automático con backoff desde Android.
+- Healthcheck con capacidad del volumen y endpoint protegido de métricas operativas.
 
 
 VERIFICACIONES REALIZADAS
 
 Android:
-- 6 pruebas unitarias aprobadas.
+- 21 pruebas unitarias aprobadas.
 - testDebugUnitTest aprobado.
 - assembleDebug aprobado.
 - JDK 17 y Android SDK Platform 37 instalados y funcionando en esta máquina.
@@ -127,7 +188,7 @@ Backend:
 - Antes de Android se ejecutó la suite completa con 42 pruebas aprobadas.
 - Después se agregó y verificó por separado la prueba del comando seed_demo.
 - No se pudo ejecutar Docker Compose en este entorno porque Docker Engine no está instalado.
-- Después de integrar la entrega protegida con Caddy: 49 pruebas aprobadas.
+- Después de reversa y boomerang en Fase 10: 73 pruebas aprobadas.
 - `makemigrations --check --dry-run`: sin cambios pendientes.
 - `check --deploy` ejecutado; solo muestra las advertencias esperadas de HSTS, HTTPS
   y cookies seguras al usar la configuración de pruebas.
@@ -156,14 +217,28 @@ CONFIGURACIÓN PARA PROBAR ANDROID
 - Requiere JDK 17.
 - Requiere Android SDK 37.
 - El proyecto utiliza Gradle 9.6 mediante android/gradlew.
-- La variante debug usa http://10.0.2.2/ como API_BASE_URL.
+- Por defecto la variante debug usa http://10.0.2.2/ como API_BASE_URL.
 - 10.0.2.2 funciona desde el emulador para acceder a la computadora anfitriona.
 - En un teléfono físico se debe cambiar API_BASE_URL por la IP local o una URL HTTPS.
+- El APK generado el 19 de septiembre de 2026 usa temporalmente
+  http://192.168.1.90:8000/. Si cambia la IP de la computadora, debe recompilarse.
 - La variante release no permite tráfico HTTP sin cifrar.
 
 Comandos de verificación desde android/:
 
 ./gradlew testDebugUnitTest assembleDebug
+
+Comando usado para el APK de teléfono físico actual:
+
+./gradlew -Pcabina360ApiBaseUrl=http://192.168.1.90:8000/ testDebugUnitTest assembleDebug
+
+Comando para iniciar el backend local sin Docker en la red actual:
+
+DJANGO_SETTINGS_MODULE=config.settings.phone \
+DJANGO_ALLOWED_HOSTS=localhost,127.0.0.1,192.168.1.90 \
+PUBLIC_BASE_URL=http://192.168.1.90:8000 \
+EVENT_BASE_URL=http://192.168.1.90:8000/e \
+../.venv/bin/python manage.py runserver 0.0.0.0:8000 --noreload
 
 
 ARCHIVOS IMPORTANTES
@@ -202,15 +277,15 @@ LIMITACIONES Y VALIDACIONES PENDIENTES
   almacenamiento ejecutándose juntos.
 - Falta una prueba manual de pérdida de red entre partes y recuperación posterior.
 - Falta matar el proceso durante captura, procesamiento y subida en un dispositivo real.
-- CameraX selecciona la cámara trasera y usa fallback de calidad; todavía falta una
-  interfaz para elegir lente principal, ultra gran angular, telefoto o frontal según
-  las capacidades reales del dispositivo.
-- El procesamiento de Fase 7 crea un archivo final básico copiando el original. Los
-  efectos, reversa, cámara lenta, overlays y marcos pertenecen a la Fase 10.
-- La galería Android todavía es básica: no tiene miniaturas, reproductor ni detalle
-  completo del video.
-- Registro de usuario, recuperación de contraseña, portada del evento y editor avanzado
-  de configuración descritos en estructura_app.txt todavía no están implementados.
+- CameraX permite elegir lente principal, gran angular o frontal, resolución 720p o
+  1080p y bitrate; si no encuentra gran angular usa la cámara principal. Falta medir
+  esta selección en más modelos físicos y añadir telefoto si se requiere.
+- La Fase 10 ya procesa cámara lenta, reversa, boomerang, el patrón compuesto
+  normal+lenta+reversa, texto, logo, stickers y marcos.
+- La galería Android todavía no tiene miniaturas ni reproductor integrado; abre la
+  página pública del video cuando el backend confirma que está listo.
+- El registro de operadores ya está implementado; la recuperación de contraseña, las
+  portadas de evento y el editor avanzado de configuración también están disponibles.
 - No se ha configurado un proveedor real de pagos.
 - No se pudo validar todavía el recorrido X-Accel-Redirect contra una instancia real
   de Caddy porque Docker Engine no está instalado en esta máquina.
@@ -218,32 +293,78 @@ LIMITACIONES Y VALIDACIONES PENDIENTES
 
 LO QUE FALTA
 
-FASE 8 - ENTREGA PÚBLICA
-- Añadir preview, enlace y acción Grabar otro después de una captura sincronizada.
+VALIDACIÓN INMEDIATA EN TELÉFONO
+- Instalar el APK recién generado en el teléfono físico.
+- Confirmar que teléfono y computadora estén en la misma red Wi-Fi.
+- Iniciar sesión con la cuenta demo y verificar creación de evento, captura, subida,
+  transición hasta READY, QR, reproducción, descarga y Compartir.
+- Repetir con pérdida y recuperación de red y con la app en segundo plano.
+- Conectar y autorizar el teléfono mediante ADB si se desea instalación automática.
+
+FASE 8 - VALIDACIÓN DE INFRAESTRUCTURA PENDIENTE
 - Ejecutar la prueba real de delegación con Caddy y la prueba completa con Redis,
   Celery y dos dispositivos.
 
 FASE 9 - RETENCIÓN, OPERACIÓN Y HARDENING
-- Tareas idempotentes de expiración y eliminación.
-- Backups automáticos y prueba real de restauración.
-- Rate limiting, límites de solicitud y cabeceras de seguridad.
-- Observabilidad, métricas y alertas.
-- Recuperación frente a disco lleno.
+- Ejecutar en un host con Docker la prueba real de restauración ya documentada.
+- Límites de solicitud y revisión final de cabeceras de seguridad.
+- Conectar las métricas existentes a un monitor y configurar alertas externas.
+- Ejecutar una prueba real de recuperación frente a disco lleno.
 - Revisión de secretos, HTTPS y configuración de producción Debian.
 - Prueba completa de aceptación.
 
 FASE 10 - EXPERIENCIA DE VIDEO
-- Definir interfaz modular VideoEffect.
-- Slow motion, reversa, slow+reverse, boomerang y combinación 360.
-- Overlays de texto, imagen, logo, stickers y marcos.
+- Quinto incremento implementado: asistente Evento > Video > Diseño y edición desde
+  el panel de un evento activo.
+- Cada captura guarda una copia inmutable de su configuración de procesamiento.
+- Interfaz modular VideoEffect y exportación de cámara lenta 0.5x con Media3
+  Transformer, conservando siempre el original.
+- Selector de experiencia de video al crear eventos y pruebas de compatibilidad con
+  configuraciones anteriores.
+- Firma de texto opcional con coordenadas, escala y opacidad normalizadas.
+- Logo opcional validado, copiado al almacenamiento privado, identificado por SHA-256
+  y sincronizado entre dispositivos mediante endpoints autenticados.
+- Cámara lenta, texto y logo se combinan en una sola exportación Media3; los videos sin
+  efectos conservan la ruta rápida sin recodificación.
+- Reversa, boomerang y normal+lenta+reversa implementados con FFmpeg, salida H.264
+  sin audio y límite de 15 segundos.
+- Texto con posición, tamaño, fuente y color; stickers con posición y tamaño; marcos
+  autoajustados y vista previa implementados. El diseño ahora usa un canvas táctil
+  con múltiples capas, arrastre, escala y rotación multitáctil, snap, duplicado,
+  eliminación, orden, deshacer/rehacer y coordenadas normalizadas. La misma plantilla
+  se superpone en CameraX y se renderiza en el archivo final.
+- El catálogo visual empaqueta 9 marcos de Marcos/, 10 stickers de stikers/ y 58
+  fuentes de fuentes/. Para volver a importarlos ejecutar
+  infrastructure/scripts/import_design_assets.sh y reconstruir el APK.
+- Los eventos admiten una portada tomada con cámara o elegida desde galería. Se
+  sincroniza por checksum, puede cambiarse desde la configuración y aparece en la
+  lista de eventos; las plantillas no reemplazan la portada del evento.
+- La cuenta del operador permite editar nombre y apellidos desde la app; el cambio
+  se valida y persiste mediante el endpoint autenticado de perfil.
+- La cuenta también permite cambiar la contraseña con verificación de la contraseña
+  actual, confirmación y validación de seguridad en el servidor.
+- La recuperación de contraseña ya tiene solicitud genérica, enlace firmado,
+  formulario web y confirmación; el desarrollo usa correo de consola y producción
+  se configura con variables SMTP.
+- La app incluye un modo kiosco configurable desde Cuenta que oculta las barras del
+  sistema para operar a pantalla completa durante un evento.
+- El panel de cada evento muestra videos totales, en proceso, listos, duración
+  acumulada y almacenamiento local usado.
+- La portada también se entrega en la galería pública del evento mediante una ruta
+  protegida por token, con cache controlado y soporte para Caddy.
+- La lista de eventos permite buscar por nombre/categoría y filtrar por estado.
+- Selector de cámara principal, gran angular o frontal, 720p/1080p, temporizador de
+  0 a 5 segundos y bitrate configurable conectado a CameraX.
 - Coordenadas normalizadas para portrait y landscape.
 - Presets de eventos.
 - Procesamiento con Media3 Transformer, MediaCodec/OpenGL o FFmpeg según mediciones.
 - Pruebas térmicas, memoria, batería, concurrencia y calidad.
 
 TRABAJO DE PRODUCTO ADICIONAL DESPUÉS DEL MVP
-- Registro y recuperación de contraseña.
-- Portadas de eventos desde cámara o galería.
+- Registro de operadores implementado: `POST /api/v1/auth/register/` crea la cuenta,
+  operador y membresía OWNER; la app incluye formulario móvil y acceso automático.
+- Presets rápidos de video integrados para 360 compuesto, cámara lenta y boomerang;
+  conservan diseño, audio y portada al aplicarse.
 - Edición de perfil.
 - Administración real de suscripciones/pagos.
 - Galería Android completa, reproducción y detalle.
@@ -258,23 +379,23 @@ PLAN EXACTO PARA RETOMAR EN OTRA SESIÓN
 3. Ejecutar como línea base:
    a) desde backend/: ../.venv/bin/python manage.py test --settings=config.settings.test
    b) desde android/: ./gradlew testDebugUnitTest assembleDebug
-4. Completar el flujo Android posterior a una captura sincronizada:
-   a) preview o acceso claro al video;
-   b) enlace público y acción Compartir;
-   c) QR individual actualizado según estado;
-   d) acción Grabar otro;
-   e) estados visibles para pendiente, subiendo, procesando, listo y expirado.
-5. Mantener testDebugUnitTest y assembleDebug en verde y agregar pruebas unitarias
+4. Comprobar la IP local. Si ya no es 192.168.1.90, reiniciar el backend con la IP
+   nueva y volver a compilar el APK mediante -Pcabina360ApiBaseUrl.
+5. Instalar el APK en el teléfono físico y validar el flujo posterior a una captura:
+   acceso público, Compartir, QR individual, Grabar otro y transiciones visibles entre
+   pendiente, subiendo, procesando, listo y expirado.
+6. Mantener testDebugUnitTest y assembleDebug en verde y agregar pruebas unitarias
    para cualquier lógica nueva de presentación.
-6. Instalar o habilitar Docker Engine y validar `docker compose config` y el Caddyfile.
-7. Levantar backend, PostgreSQL, Redis, Celery y Caddy mediante Docker Compose.
-8. Probar que Django autoriza y Caddy entrega video y miniatura, incluyendo Range 206,
+7. Instalar o habilitar Docker Engine y validar `docker compose config` y el Caddyfile.
+8. Levantar backend, PostgreSQL, Redis, Celery y Caddy mediante Docker Compose.
+9. Probar que Django autoriza y Caddy entrega video y miniatura, incluyendo Range 206,
    rango inválido 416, descarga, token inexistente y evento expirado.
-9. Realizar una prueba física completa:
+10. Realizar una prueba física completa:
     grabar tres videos, cortar la red, recuperarla, confirmar subida, escanear QR,
     reproducir y descargar.
-10. Documentar resultados y cerrar la Fase 8 únicamente si cumple el criterio inferior.
-11. Después iniciar la Fase 9 con expiración y eliminación idempotente.
+11. Ejecutar el simulacro de backup/restauración, disco lleno, HTTPS y alertas.
+12. Continuar Fase 10 con presets reutilizables y mediciones térmicas/de calidad en
+    dispositivos objetivo.
 
 
 CRITERIO PARA CERRAR LA FASE 8
@@ -289,6 +410,6 @@ NOTA PARA LA SIGUIENTE SESIÓN
 
 La instrucción recomendada es:
 
-"Lee CONTINUIDAD_PROYECTO.txt y termina la Fase 8 desde el flujo Android posterior a
-la sincronización. Verifica primero el estado actual, conserva todos los cambios y no
-inicies la Fase 9 hasta validar el recorrido integral."
+"Lee CONTINUIDAD_PROYECTO.txt, conserva todos los cambios y valida el APK más reciente
+en un teléfono físico. Comprueba primero la IP local y el healthcheck; después prueba
+login, captura, sincronización, READY, QR, reproducción, descarga y Compartir."

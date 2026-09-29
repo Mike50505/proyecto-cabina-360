@@ -2,6 +2,7 @@
 {% block title %}{{ event.name }}{% endblock %}
 {% block content %}
 <section class="card">
+  {% if cover_available %}<img class="event-cover" src="{% url 'public-event-cover' event.public_token %}" alt="Portada de {{ event.name }}">{% endif %}
   <div class="eyebrow">{{ event.event_type.name }}</div>
   <h1>{{ event.name }}</h1>
   <p>{{ event.event_date|date:"j \d\e F \d\e Y" }}</p>

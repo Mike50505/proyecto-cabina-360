@@ -4,7 +4,7 @@ SaaS para operadores de cabinas de video 360, diseñado para grabar sin conexió
 
 ## Estado
 
-Las fases 1 a 7 están implementadas y la fase 8 está en validación de integración. El backend cubre identidad, suscripciones, eventos, cargas reanudables, procesamiento y entrega pública protegida. La app Android incluye sesión segura, navegación, captura durable, procesamiento básico, sincronización reanudable y códigos QR.
+Las fases 1 a 8 están implementadas; el recorrido funcional se validó con un teléfono Android físico y la fase 9 está en desarrollo. El backend cubre identidad, suscripciones, eventos, cargas reanudables, procesamiento, entrega pública protegida y retención idempotente. La app Android incluye sesión segura, navegación, captura durable, procesamiento básico, sincronización reanudable y códigos QR.
 
 ## Requisitos
 
@@ -95,4 +95,4 @@ Los volúmenes de PostgreSQL, Redis y medios persisten al reconstruir contenedor
 
 ## Documentación
 
-Consulte `docs/architecture.md`, `docs/mvp-scope.md` y `docs/roadmap.md` para arquitectura, alcance y orden de implementación.
+Consulte `docs/architecture.md`, `docs/mvp-scope.md` y `docs/roadmap.md` para arquitectura, alcance y orden de implementación. Los procedimientos de respaldo, restauración y operación están en `docs/operations.md`.

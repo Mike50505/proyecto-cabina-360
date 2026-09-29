@@ -11,7 +11,7 @@ htmlcov/
 .DS_Store
 backend/staticfiles/
 backend/media/
+backups/
 android/.gradle/
 android/local.properties
 android/**/build/
-

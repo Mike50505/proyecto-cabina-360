@@ -1,4 +1,5 @@
 import uuid
+from pathlib import Path
 from unittest.mock import patch
 
 from django.test import TestCase
@@ -8,7 +9,7 @@ from apps.core.tests.factories import create_operator_account
 from apps.events.models import Event, EventType, ReservedVideoToken
 
 from ..models import Video
-from ..processing import ProcessedVideo
+from ..processing import ProcessedVideo, _probe, temporal_effect_command
 from ..tasks import enqueue_unprocessed_videos, prepare_public_video
 
 
@@ -64,3 +65,56 @@ class VideoProcessingTaskTests(TestCase):
 
         self.assertEqual(count, 1)
         delay.assert_called_once_with(str(self.video.id))
+
+    def test_reverse_command_reencodes_muted_video(self):
+        command = temporal_effect_command(Path("source.mp4"), Path("output.mp4"), "REVERSE")
+
+        self.assertIn("reverse,setpts=PTS-STARTPTS", command)
+        self.assertIn("-an", command)
+        self.assertIn("libx264", command)
+
+    def test_temporal_command_applies_requested_video_bitrate(self):
+        command = temporal_effect_command(
+            Path("source.mp4"), Path("output.mp4"), "REVERSE", bitrate=8_000_000
+        )
+
+        self.assertEqual(command[command.index("-b:v") + 1], "8000000")
+
+    def test_temporal_command_preserves_selected_audio(self):
+        command = temporal_effect_command(
+            Path("source.mp4"), Path("output.mp4"), "BOOMERANG", preserve_audio=True
+        )
+
+        self.assertNotIn("-an", command)
+        self.assertIn("0:a?", command)
+        self.assertIn("apad", command)
+        self.assertNotIn("aloop=loop=-1:size=2147483647", command)
+        self.assertIn("-shortest", command)
+
+    def test_boomerang_command_concatenates_forward_and_reverse(self):
+        command = temporal_effect_command(Path("source.mp4"), Path("output.mp4"), "BOOMERANG")
+
+        graph = command[command.index("-filter_complex") + 1]
+        self.assertIn("reverse", graph)
+        self.assertIn("concat=n=2:v=1:a=0", graph)
+
+    def test_composite_command_uses_normal_slow_and_reverse_sections(self):
+        command = temporal_effect_command(
+            Path("source.mp4"),
+            Path("output.mp4"),
+            "NORMAL_SLOW_REVERSE",
+            duration_ms=8000,
+        )
+
+        graph = command[command.index("-filter_complex") + 1]
+        self.assertIn("trim=start=0:end=4.000000", graph)
+        self.assertIn("trim=start=4.000000,setpts=2*(PTS-STARTPTS)", graph)
+        self.assertIn("[first][slow]concat=n=2:v=1:a=0[forward]", graph)
+        self.assertIn("reverse,setpts=PTS-STARTPTS", graph)
+        self.assertIn("[play][back]concat=n=2:v=1:a=0[outv]", graph)
+
+    @patch("apps.videos.processing._run")
+    def test_probe_uses_video_stream_duration_instead_of_longer_audio(self, run):
+        run.return_value.stdout = '{"streams": [{"duration": "8.592278"}], "format": {"duration": "148.617292"}}'
+
+        self.assertEqual(_probe(Path("video-with-long-song.mp4")), 8592)

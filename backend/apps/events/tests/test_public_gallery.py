@@ -7,16 +7,21 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from django.test import TestCase, override_settings
+from django.core.cache import cache
 from django.utils import timezone
 
 from apps.core.tests.factories import create_operator_account
 from apps.events.models import Event, EventType, ReservedVideoToken
+from apps.events.models import EventBrandingAsset
 from apps.storage.service import StorageService, get_storage_provider
 from apps.videos.models import PublicVideoAccess, Video
+from apps.core.throttles import PublicPageRateThrottle
+from unittest.mock import patch
 
 
 class PublicGalleryTests(TestCase):
     def setUp(self):
+        cache.clear()
         self.temporary = TemporaryDirectory()
         self.settings_override = override_settings(MEDIA_ROOT=Path(self.temporary.name))
         self.settings_override.enable()
@@ -34,6 +39,7 @@ class PublicGalleryTests(TestCase):
         self.token = ReservedVideoToken.objects.create(event=self.event)
 
     def tearDown(self):
+        cache.clear()
         get_storage_provider.cache_clear()
         self.settings_override.disable()
         self.temporary.cleanup()
@@ -71,6 +77,28 @@ class PublicGalleryTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Fiesta pública")
 
+    def test_public_event_shows_and_serves_cover(self):
+        content = b"\x89PNG\r\n\x1a\ncover"
+        asset_id = hashlib.sha256(content).hexdigest()
+        key = StorageService.branding_asset_key(self.event.operator_id, self.event.id, asset_id)
+        get_storage_provider().put_stream(key, BytesIO(content), expected_size=len(content))
+        self.event.settings = {"cover_asset_id": asset_id}
+        self.event.save(update_fields=("settings",))
+        EventBrandingAsset.objects.create(
+            event=self.event,
+            asset_id=asset_id,
+            storage_key=key,
+            mime_type="image/png",
+            size_bytes=len(content),
+        )
+
+        page = self.client.get(f"/e/{self.event.public_token}/")
+        cover = self.client.get(f"/e/{self.event.public_token}/cover/")
+
+        self.assertContains(page, f"/e/{self.event.public_token}/cover/")
+        self.assertEqual(cover.status_code, 200)
+        self.assertEqual(b"".join(cover.streaming_content), content)
+
     def test_reserved_video_token_shows_pending_page(self):
         response = self.client.get(f"/v/{self.token.public_token}/")
 
@@ -97,6 +125,19 @@ class PublicGalleryTests(TestCase):
                 response = self.client.get(f"/v/not-a-real-token/{endpoint}/")
                 self.assertEqual(response.status_code, 404)
                 self.assertNotIn("X-Accel-Redirect", response)
+
+    def test_public_pages_are_rate_limited_by_client_address(self):
+        with patch.object(PublicPageRateThrottle, "rate", "2/minute", create=True):
+            self.assertEqual(
+                self.client.get(f"/e/{self.event.public_token}/").status_code, 200
+            )
+            self.assertEqual(
+                self.client.get(f"/e/{self.event.public_token}/").status_code, 200
+            )
+            limited = self.client.get(f"/e/{self.event.public_token}/")
+
+        self.assertEqual(limited.status_code, 429)
+        self.assertIn("Retry-After", limited)
 
     def test_ready_video_appears_in_gallery_and_detail(self):
         video, _ = self.make_ready_video()
