@@ -6,6 +6,9 @@ x-backend: &backend
     dockerfile: infrastructure/docker/backend.Dockerfile
   env_file: .env
   restart: unless-stopped
+  init: true
+  security_opt:
+    - no-new-privileges:true
   depends_on:
     postgres:
       condition: service_healthy
@@ -23,6 +26,8 @@ services:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
@@ -35,6 +40,8 @@ services:
     image: redis:7.4-alpine
     command: ["redis-server", "--appendonly", "yes"]
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -48,16 +55,20 @@ services:
     environment:
       RUN_MIGRATIONS: "1"
       CADDY_ACCEL_REDIRECT_ENABLED: "1"
+    # gthread: una subida lenta ocupa un hilo, no un proceso completo.
     command:
       - gunicorn
       - config.wsgi:application
       - --bind=0.0.0.0:8000
       - --workers=${GUNICORN_WORKERS:-2}
+      - --worker-class=gthread
+      - --threads=${GUNICORN_THREADS:-8}
       - --timeout=${GUNICORN_TIMEOUT:-120}
       - --access-logfile=-
       - --error-logfile=-
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/health/', timeout=5)"]
+      # Solo "proceso vivo": con poco disco el sitio sigue sirviendo login y galería.
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/health/live/', timeout=5)"]
       interval: 10s
       timeout: 6s
       retries: 10
@@ -65,7 +76,11 @@ services:
 
   celery_worker:
     <<: *backend
-    command: ["celery", "-A", "config", "worker", "--loglevel=INFO", "--concurrency=2"]
+    # ffmpeg (reversa/boomerang) guarda los cuadros en RAM: ~2.8 GB para 30 s a 1080p.
+    # Con 2 tareas simultáneas hacen falta ~6 GB; el límite evita que un video
+    # problemático tumbe al resto del servidor (base de datos, web).
+    mem_limit: ${CELERY_MEM_LIMIT:-6g}
+    command: ["celery", "-A", "config", "worker", "--loglevel=INFO", "--concurrency=${CELERY_CONCURRENCY:-2}", "--max-tasks-per-child=50"]
 
   celery_beat:
     <<: *backend
@@ -75,6 +90,8 @@ services:
     image: caddy:2.10-alpine
     env_file: .env
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
     depends_on:
       backend:
         condition: service_healthy

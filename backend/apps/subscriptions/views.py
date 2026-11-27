@@ -3,7 +3,7 @@ from rest_framework.views import APIView
 
 from apps.operators.services import membership_for_user
 
-from .serializers import SubscriptionSerializer
+from .serializers import SubscriptionSerializer, usage_for
 from .services import current_subscription
 
 
@@ -17,13 +17,7 @@ class SubscriptionView(APIView):
                     "status": "NONE",
                     "grants_access": False,
                     "plan": None,
-                    "usage": {
-                        "events_this_month": 0,
-                        "storage_bytes": 0,
-                        "active_devices": membership.operator.devices.filter(
-                            is_active=True
-                        ).count(),
-                    },
+                    "usage": usage_for(membership.operator),
                 }
             )
         return Response(SubscriptionSerializer(subscription).data)

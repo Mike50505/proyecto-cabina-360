@@ -1,5 +1,6 @@
 package com.cabina360.operator.data.capture
 
+import com.cabina360.operator.data.sync.UPLOAD_AWAITING_ACCEPTANCE
 import android.content.Context
 import android.os.StatFs
 import com.cabina360.operator.data.local.EventDao
@@ -30,6 +31,7 @@ data class CaptureSettings(
     val camera_id: String = "back-main",
     val bitrate_mode: String = "AUTOMATIC",
     val bitrate: Int? = null,
+    val frame_rate: Int = 30,
     val duration_seconds: Int = 8,
     val capture_mode: String = "360",
     val countdown_seconds: Int = 3,
@@ -158,18 +160,46 @@ class CaptureRepository(
         video
     }
 
-    suspend fun approve(videoId: String): LocalVideo = withContext(Dispatchers.IO) {
+    /**
+     * Recién grabada: se aplican efectos y música en el teléfono, pero no se sube hasta que el
+     * operador acepte el resultado final (así una toma repetida nunca sale del teléfono).
+     */
+    suspend fun startProcessing(videoId: String): LocalVideo = withContext(Dispatchers.IO) {
         val video = requireNotNull(videoDao.get(videoId)) { "La captura ya no está disponible." }
-        require(video.processingState == "AWAITING_APPROVAL") { "La captura ya fue aceptada." }
-        val approved = video.copy(
+        require(video.processingState == "AWAITING_APPROVAL") { "La captura ya se está procesando." }
+        val processing = video.copy(
             status = "SAVED",
             processingState = "PENDING",
-            uploadState = "PENDING",
+            uploadState = UPLOAD_AWAITING_ACCEPTANCE,
             lastError = null,
         )
-        videoDao.upsert(approved)
+        videoDao.upsert(processing)
         syncCoordinator.enqueueProcessing(videoId)
-        approved
+        processing
+    }
+
+    /**
+     * Acepta una toma. Si aún no se procesaba (versiones anteriores), se procesa y se sube; si ya
+     * tiene su resultado final esperando, se libera la subida (o se subirá al terminar de procesar).
+     */
+    suspend fun approve(videoId: String): LocalVideo = withContext(Dispatchers.IO) {
+        val video = requireNotNull(videoDao.get(videoId)) { "La captura ya no está disponible." }
+        when {
+            video.processingState == "AWAITING_APPROVAL" -> {
+                val approved = video.copy(status = "SAVED", processingState = "PENDING", uploadState = "PENDING", lastError = null)
+                videoDao.upsert(approved)
+                syncCoordinator.enqueueProcessing(videoId)
+                approved
+            }
+            video.uploadState == UPLOAD_AWAITING_ACCEPTANCE -> {
+                val completed = video.processingState == "COMPLETED"
+                val released = video.copy(status = if (completed) "PENDING_UPLOAD" else video.status, uploadState = "PENDING", lastError = null)
+                videoDao.upsert(released)
+                if (completed) syncCoordinator.enqueueUpload(videoId)
+                released
+            }
+            else -> error("La captura ya fue aceptada.")
+        }
     }
 
     suspend fun discard(videoId: String, releaseToken: Boolean = true) = withContext(Dispatchers.IO) {
@@ -190,7 +220,9 @@ class CaptureRepository(
         val video = requireNotNull(videoDao.get(videoId)) { "El video ya no está disponible." }
         when {
             video.processingState == "FAILED" -> {
-                videoDao.upsert(video.copy(status = "SAVED", processingState = "PENDING", uploadState = "PENDING", lastError = null))
+                // Si todavía no se había aceptado, sigue esperando la aceptación tras reprocesar.
+                val upload = if (video.uploadState == UPLOAD_AWAITING_ACCEPTANCE) UPLOAD_AWAITING_ACCEPTANCE else "PENDING"
+                videoDao.upsert(video.copy(status = "SAVED", processingState = "PENDING", uploadState = upload, lastError = null))
                 syncCoordinator.enqueueProcessing(videoId)
             }
             video.uploadState == "FAILED" && video.processingState == "COMPLETED" -> {

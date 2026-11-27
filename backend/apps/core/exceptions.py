@@ -15,6 +15,14 @@ class UnprocessableEntity(APIException):
     default_code = "unprocessable_entity"
 
 
+class VerificationInProgress(APIException):
+    """Temporal: el cliente debe reintentar más tarde (Android reintenta los 5xx)."""
+
+    status_code = 503
+    default_detail = "La verificación de la subida sigue en curso. Inténtalo en unos segundos."
+    default_code = "upload_verifying"
+
+
 class InsufficientStorage(APIException):
     status_code = 507
     default_detail = "El servidor no tiene espacio de almacenamiento suficiente."

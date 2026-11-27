@@ -185,6 +185,26 @@ class EventApiTests(APITestCase):
         self.assertEqual(response.status_code, 400)
         self.assertEqual(Event.objects.count(), 0)
 
+    def test_frame_rate_and_quality_level_are_persisted(self):
+        payload = event_payload(self.event_type)
+        payload["settings"].update({"resolution": "4K", "frame_rate": 60, "bitrate_mode": "MAXIMUM", "bitrate": 90_000_000})
+
+        response = self.client.post("/api/v1/events/", payload, format="json")
+
+        self.assertEqual(response.status_code, 201)
+        settings = Event.objects.get(pk=response.data["id"]).settings
+        self.assertEqual(settings["frame_rate"], 60)
+        self.assertEqual(settings["bitrate_mode"], "MAXIMUM")
+        self.assertEqual(settings["resolution"], "4K")
+
+    def test_unsupported_frame_rate_is_rejected(self):
+        payload = event_payload(self.event_type)
+        payload["settings"].update({"frame_rate": 240})
+
+        response = self.client.post("/api/v1/events/", payload, format="json")
+
+        self.assertEqual(response.status_code, 400)
+
     def test_boomerang_settings_are_persisted(self):
         payload = event_payload(self.event_type)
         payload["settings"].update({"effect_mode": "BOOMERANG"})
@@ -289,6 +309,62 @@ class EventApiTests(APITestCase):
         self.assertEqual(len(design["elements"]), 2)
         self.assertEqual(design["elements"][0]["x"], 0.5)
         self.assertEqual(design["elements"][1]["rotation"], 10.0)
+
+    def test_visual_template_keeps_editor_text_styles(self):
+        payload = event_payload(self.event_type)
+        payload["settings"]["design"] = {
+            "aspect_ratio": "9:16",
+            "frame_asset": "boda_01_arco_salvia.webp",
+            "elements": [
+                {
+                    "id": "text_styled",
+                    "type": "TEXT",
+                    "content": "Ana\n&\nCarlos",
+                    "opacity": 0.8,
+                    "stroke_width": 0.06,
+                    "stroke_color": "#7B1E3A",
+                    "shadow": True,
+                    "background_color": "#F7E7CE",
+                    "letter_spacing": 0.12,
+                },
+                {
+                    "id": "sticker_flipped",
+                    "type": "STICKER",
+                    "asset": "sticker_fiesta_01.webp",
+                    "flip_x": True,
+                },
+            ],
+        }
+
+        response = self.client.post("/api/v1/events/", payload, format="json")
+
+        self.assertEqual(response.status_code, 201)
+        design = response.data["settings"]["design"]
+        self.assertEqual(design["frame_asset"], "boda_01_arco_salvia.webp")
+        text, sticker = design["elements"]
+        self.assertEqual(text["content"], "Ana\n&\nCarlos")
+        self.assertEqual(text["stroke_color"], "#7B1E3A")
+        self.assertEqual(text["background_color"], "#F7E7CE")
+        self.assertTrue(text["shadow"])
+        self.assertAlmostEqual(text["letter_spacing"], 0.12)
+        self.assertTrue(sticker["flip_x"])
+        # Lo que no se envía toma el valor de siempre (sin contorno, sin fondo, opaco).
+        self.assertEqual(sticker["opacity"], 1)
+        self.assertEqual(sticker["background_color"], "")
+
+    def test_visual_template_rejects_more_than_three_lines_and_bad_styles(self):
+        for element in (
+            {"id": "t1", "type": "TEXT", "content": "1\n2\n3\n4"},
+            {"id": "t2", "type": "TEXT", "content": "Hola", "opacity": 0},
+            {"id": "t3", "type": "TEXT", "content": "Hola", "stroke_width": 0.5},
+            {"id": "t4", "type": "TEXT", "content": "Hola", "background_color": "rojo"},
+        ):
+            payload = event_payload(self.event_type)
+            payload["settings"]["design"] = {"frame_asset": "NONE", "elements": [element]}
+
+            response = self.client.post("/api/v1/events/", payload, format="json")
+
+            self.assertEqual(response.status_code, 400, element)
 
     def test_visual_template_rejects_duplicate_ids_and_invalid_coordinates(self):
         payload = event_payload(self.event_type)

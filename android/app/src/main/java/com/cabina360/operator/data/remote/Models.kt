@@ -27,6 +27,7 @@ import com.cabina360.operator.data.presets.SpeedSegment
     @SerialName("confirm_password") val confirmPassword: String,
 )
 @Serializable data class PasswordResetRequest(val email: String)
+@Serializable data class PasswordChangeResponse(val detail: String? = null, val access: String? = null, val refresh: String? = null)
 @Serializable data class TokenResponse(val access: String, val refresh: String? = null)
 @Serializable data class UserDto(
     val id: String,
@@ -50,6 +51,7 @@ import com.cabina360.operator.data.presets.SpeedSegment
     @SerialName("bitrate_mode") val bitrateMode: String = "AUTOMATIC",
     val bitrate: Int? = null,
     @SerialName("duration_seconds") val durationSeconds: Int = 8,
+    @SerialName("frame_rate") val frameRate: Int = 30,
     @SerialName("countdown_seconds") val countdownSeconds: Int = 3,
     val orientation: String = "PORTRAIT",
     @SerialName("effect_mode") val effectMode: String = "NORMAL",
@@ -161,6 +163,11 @@ import com.cabina360.operator.data.presets.SpeedSegment
     val status: String,
     @SerialName("public_token") val publicToken: String,
     @SerialName("public_url") val publicUrl: String,
+    @SerialName("expected_size_bytes") val expectedSizeBytes: Long = 0,
+    @SerialName("received_bytes") val receivedBytes: Long = 0,
+    @SerialName("size_bytes") val sizeBytes: Long? = null,
+    @SerialName("created_at") val createdAt: String = "",
+    @SerialName("updated_at") val updatedAt: String = "",
 )
 @Serializable data class UploadSessionDto(
     val id: String,

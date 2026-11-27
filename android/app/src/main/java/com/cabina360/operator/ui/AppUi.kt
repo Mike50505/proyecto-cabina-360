@@ -4,8 +4,7 @@ package com.cabina360.operator.ui
 
 import android.content.Intent
 import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,74 +12,88 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.CreditCard
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.HelpOutline
-import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Chat
+import androidx.compose.material.icons.filled.CreditCard
+import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.HelpOutline
+import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PersonOutline
+import androidx.compose.material.icons.filled.QuestionAnswer
+import androidx.compose.material.icons.filled.SignalCellularAlt
 import androidx.compose.material.icons.filled.Videocam
-import androidx.compose.material3.Button
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.outlined.CreditCard
+import androidx.compose.material.icons.outlined.HelpOutline
+import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.autofill.ContentType
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
-import androidx.credentials.GetCredentialRequest
 import androidx.credentials.CustomCredential
-import com.google.android.libraries.identity.googleid.GetGoogleIdOption
-import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
-import kotlinx.coroutines.launch
+import androidx.credentials.GetCredentialRequest
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -91,9 +104,16 @@ import androidx.navigation.compose.rememberNavController
 import com.cabina360.operator.AppContainer
 import com.cabina360.operator.BuildConfig
 import com.cabina360.operator.data.local.LocalEvent
+import com.cabina360.operator.data.remote.EventSettingsDto
 import com.cabina360.operator.data.remote.SessionProfile
 import com.cabina360.operator.data.remote.SubscriptionDto
-import com.cabina360.operator.data.remote.EventSettingsDto
+import com.cabina360.operator.ui.theme.LocalCabinaExtraColors
+import com.google.android.libraries.identity.googleid.GetGoogleIdOption
+import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 
 @Composable
@@ -110,10 +130,36 @@ fun AppRoot(container: AppContainer, auth: AuthViewModel, authState: AuthState) 
     }
 }
 
+/** Ícono de la app: el símbolo de bingla360 sobre un cuadro blanco redondeado, como en el lanzador. */
+@Composable
+private fun AppMark(size: Int = 76) {
+    Box(
+        Modifier
+            .size(size.dp)
+            .clip(RoundedCornerShape((size * 0.24f).dp))
+            .background(Color.White),
+        contentAlignment = Alignment.Center,
+    ) {
+        BrandMark(Modifier.size((size * 0.82f).dp), halo = Color.White)
+    }
+}
+
+@Composable
+private fun PasswordToggle(visible: Boolean, onToggle: () -> Unit) {
+    IconButton(onToggle, Modifier.size(36.dp)) {
+        Icon(
+            if (visible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+            if (visible) tr("Ocultar contraseña", "Hide password") else tr("Mostrar contraseña", "Show password"),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
 @Composable
 private fun LoginScreen(viewModel: AuthViewModel) {
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
+    var passwordVisible by remember { mutableStateOf(false) }
     var showReset by remember { mutableStateOf(false) }
     var showRegister by remember { mutableStateOf(false) }
     val working by viewModel.working.collectAsStateWithLifecycle()
@@ -121,53 +167,64 @@ private fun LoginScreen(viewModel: AuthViewModel) {
     val resetMessage by viewModel.resetMessage.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    Box(Modifier.fillMaxSize().padding(horizontal = 24.dp), contentAlignment = Alignment.Center) {
-        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-            Surface(shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.primary) {
-                Icon(Icons.Default.Videocam, null, tint = Color.White, modifier = Modifier.padding(17.dp).size(32.dp))
-            }
-            Spacer(Modifier.height(22.dp))
-            Text("Cabina 360", style = MaterialTheme.typography.headlineLarge)
+    Box(Modifier.fillMaxSize().imePadding(), contentAlignment = Alignment.Center) {
+        Column(
+            Modifier
+                .widthIn(max = 440.dp)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(horizontal = 24.dp, vertical = 32.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            BrandLogo(
+                modifier = Modifier.fillMaxWidth(0.78f),
+                textColor = MaterialTheme.colorScheme.onBackground,
+                halo = MaterialTheme.colorScheme.background,
+            )
+            Spacer(Modifier.height(14.dp))
             Text(
-                tr("Todo tu evento, listo para compartir.", "Your entire event, ready to share."),
+                tr("Graba, entrega y comparte cada momento.", "Record, deliver and share every moment."),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodyLarge,
+                textAlign = TextAlign.Center,
             )
-            Spacer(Modifier.height(30.dp))
-            Card(
-                Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-            ) {
-                Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    OutlinedTextField(
-                        email,
-                        { email = it },
-                        label = { Text(tr("Correo electrónico", "Email")) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(14.dp),
-                    )
-                    OutlinedTextField(
-                        password,
-                        { password = it },
-                        label = { Text(tr("Contraseña", "Password")) },
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(14.dp),
-                    )
-                    error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
-                    Button(
-                        { viewModel.login(email, password) },
+            Spacer(Modifier.height(36.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                CabinaTextField(
+                    value = email,
+                    onValueChange = { email = it },
+                    label = tr("Correo electrónico", "Email"),
+                    placeholder = "nombre@ejemplo.com",
+                    keyboardOptions = EmailKeyboard,
+                    fieldModifier = Modifier.autofill(ContentType.Username + ContentType.EmailAddress),
+                )
+                CabinaTextField(
+                    value = password,
+                    onValueChange = { password = it },
+                    label = tr("Contraseña", "Password"),
+                    visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                    keyboardOptions = PasswordDoneKeyboard,
+                    keyboardActions = KeyboardActions(onDone = { if (!working) viewModel.login(email, password) }),
+                    fieldModifier = Modifier.autofill(ContentType.Password),
+                    trailing = { PasswordToggle(passwordVisible) { passwordVisible = !passwordVisible } },
+                )
+                error?.let { InlineMessage(it) }
+                resetMessage?.let { InlineMessage(it, tone = BadgeTone.INFO) }
+                Spacer(Modifier.height(4.dp))
+                PrimaryButton(
+                    text = tr("Iniciar sesión", "Sign in"),
+                    onClick = { viewModel.login(email, password) },
+                    loading = working,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (BuildConfig.GOOGLE_WEB_CLIENT_ID.isNotBlank()) {
+                    SecondaryButton(
+                        text = tr("Continuar con Google", "Continue with Google"),
+                        tint = MaterialTheme.colorScheme.onSurface,
                         enabled = !working,
-                        modifier = Modifier.fillMaxWidth().height(54.dp),
-                        shape = RoundedCornerShape(14.dp),
-                    ) {
-                        if (working) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
-                        else Text(tr("Iniciar sesión", "Sign in"))
-                    }
-                    OutlinedButton(
+                        modifier = Modifier.fillMaxWidth().height(52.dp),
                         onClick = {
                             scope.launch {
                                 runCatching {
@@ -188,21 +245,21 @@ private fun LoginScreen(viewModel: AuthViewModel) {
                                 }.onFailure { viewModel.googleLoginError("No se pudo iniciar sesión con Google.") }
                             }
                         },
-                        enabled = !working,
-                        modifier = Modifier.fillMaxWidth().height(50.dp),
-                        shape = RoundedCornerShape(14.dp),
-                    ) { Text(tr("Continuar con Google", "Continue with Google")) }
-                    TextButton(onClick = { showReset = true }, enabled = !working, modifier = Modifier.fillMaxWidth()) {
-                        Text(tr("¿Olvidaste tu contraseña?", "Forgot your password?"))
-                    }
-                    TextButton(onClick = { showRegister = true }, enabled = !working, modifier = Modifier.fillMaxWidth()) {
-                        Text(tr("Crear cuenta de operador", "Create operator account"))
-                    }
+                    )
+                }
+                TextButton(onClick = { showReset = true }, enabled = !working, modifier = Modifier.fillMaxWidth().heightIn48()) {
+                    Text(tr("¿Olvidaste tu contraseña?", "Forgot your password?"), style = MaterialTheme.typography.bodyLarge)
                 }
             }
-            resetMessage?.let { Text(it, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 8.dp)) }
-            Spacer(Modifier.height(14.dp))
-            Text(tr("Acceso seguro para operadores", "Secure operator access"), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+            Spacer(Modifier.height(20.dp))
+            HorizontalDivider(thickness = 0.5.dp, color = LocalCabinaExtraColors.current.separator)
+            Spacer(Modifier.height(12.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(tr("¿Eres nuevo?", "New here?"), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                TextButton(onClick = { showRegister = true }, enabled = !working) {
+                    Text(tr("Crear cuenta de operador", "Create operator account"), fontWeight = FontWeight.SemiBold)
+                }
+            }
         }
     }
     if (showReset) {
@@ -218,7 +275,7 @@ private fun LoginScreen(viewModel: AuthViewModel) {
         )
     }
     if (showRegister) {
-        RegistrationDialog(
+        RegistrationSheet(
             working = working,
             onDismiss = { if (!working) showRegister = false },
             onRegister = { first, last, operator, registerEmail, registerPassword, confirmation ->
@@ -231,8 +288,10 @@ private fun LoginScreen(viewModel: AuthViewModel) {
     }
 }
 
+private fun Modifier.heightIn48() = this.defaultMinSize(minHeight = 48.dp)
+
 @Composable
-private fun RegistrationDialog(
+private fun RegistrationSheet(
     working: Boolean,
     onDismiss: () -> Unit,
     onRegister: (String, String, String, String, String, String) -> Unit,
@@ -243,24 +302,58 @@ private fun RegistrationDialog(
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var confirmation by remember { mutableStateOf("") }
+    val mismatch = confirmation.isNotEmpty() && password != confirmation
     val canRegister = firstName.isNotBlank() && operatorName.isNotBlank() && email.contains("@") && password.length >= 8 && password == confirmation && !working
-    AlertDialog(
+    ModalBottomSheet(
         onDismissRequest = onDismiss,
-        title = { Text(tr("Crear cuenta", "Create account")) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(tr("Configura tu operador en menos de un minuto.", "Set up your operator in under a minute."), style = MaterialTheme.typography.bodySmall)
-                OutlinedTextField(firstName, { firstName = it }, label = { Text(tr("Nombre", "First name")) }, singleLine = true)
-                OutlinedTextField(lastName, { lastName = it }, label = { Text(tr("Apellidos (opcional)", "Last name (optional)")) }, singleLine = true)
-                OutlinedTextField(operatorName, { operatorName = it }, label = { Text(tr("Nombre del operador o negocio", "Operator or business name")) }, singleLine = true)
-                OutlinedTextField(email, { email = it }, label = { Text(tr("Correo electrónico", "Email")) }, singleLine = true)
-                OutlinedTextField(password, { password = it }, label = { Text(tr("Contraseña (mínimo 8 caracteres)", "Password (at least 8 characters)")) }, singleLine = true, visualTransformation = PasswordVisualTransformation())
-                OutlinedTextField(confirmation, { confirmation = it }, label = { Text(tr("Repetir contraseña", "Repeat password")) }, singleLine = true, visualTransformation = PasswordVisualTransformation())
-            }
-        },
-        confirmButton = { TextButton(onClick = { onRegister(firstName, lastName, operatorName, email, password, confirmation) }, enabled = canRegister) { Text(tr("Crear", "Create")) } },
-        dismissButton = { TextButton(onClick = onDismiss, enabled = !working) { Text(tr("Cancelar", "Cancel")) } },
-    )
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = MaterialTheme.colorScheme.background,
+        shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
+    ) {
+        Column(
+            Modifier.fillMaxWidth().imePadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Text(tr("Crear cuenta", "Create account"), style = MaterialTheme.typography.headlineLarge)
+            Text(
+                tr("Configura tu negocio en menos de un minuto.", "Set up your business in under a minute."),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            CabinaTextField(firstName, { firstName = it }, tr("Nombre", "First name"), keyboardOptions = NameKeyboard, fieldModifier = Modifier.autofill(ContentType.PersonFirstName))
+            CabinaTextField(lastName, { lastName = it }, tr("Apellidos (opcional)", "Last name (optional)"), keyboardOptions = NameKeyboard, fieldModifier = Modifier.autofill(ContentType.PersonLastName))
+            CabinaTextField(operatorName, { operatorName = it }, tr("Nombre del negocio", "Business name"), placeholder = tr("Cabinas Fiesta", "Party Booths"), keyboardOptions = NameKeyboard)
+            CabinaTextField(email, { email = it }, tr("Correo electrónico", "Email"), keyboardOptions = EmailKeyboard, fieldModifier = Modifier.autofill(ContentType.EmailAddress))
+            CabinaTextField(
+                password,
+                { password = it },
+                tr("Contraseña", "Password"),
+                supportingText = tr("Al menos 8 caracteres.", "At least 8 characters."),
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = PasswordNextKeyboard,
+                fieldModifier = Modifier.autofill(ContentType.NewPassword),
+            )
+            CabinaTextField(
+                confirmation,
+                { confirmation = it },
+                tr("Repetir contraseña", "Repeat password"),
+                isError = mismatch,
+                supportingText = if (mismatch) tr("Las contraseñas no coinciden.", "Passwords do not match.") else null,
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = PasswordDoneKeyboard,
+                fieldModifier = Modifier.autofill(ContentType.NewPassword),
+            )
+            PrimaryButton(
+                text = tr("Crear cuenta", "Create account"),
+                onClick = { onRegister(firstName, lastName, operatorName, email, password, confirmation) },
+                enabled = canRegister,
+                loading = working,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            TextButton(onClick = onDismiss, enabled = !working, modifier = Modifier.fillMaxWidth().heightIn48()) { Text(tr("Cancelar", "Cancel")) }
+            Spacer(Modifier.height(8.dp))
+        }
+    }
 }
 
 @Composable
@@ -273,25 +366,39 @@ private fun PasswordResetDialog(
     var email by remember { mutableStateOf(initialEmail) }
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
         title = { Text(tr("Restablecer contraseña", "Reset password")) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(tr("Te enviaremos instrucciones si el correo está registrado.", "We will send instructions if the email is registered."))
-                OutlinedTextField(email, { email = it }, label = { Text(tr("Correo electrónico", "Email")) }, singleLine = true)
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(tr("Te enviaremos un enlace si el correo está registrado.", "We will send a link if the email is registered."), style = MaterialTheme.typography.bodyMedium)
+                CabinaTextField(email, { email = it }, tr("Correo electrónico", "Email"), keyboardOptions = EmailKeyboard, fieldModifier = Modifier.autofill(ContentType.EmailAddress))
             }
         },
-        confirmButton = { TextButton(onClick = { onRequest(email) }, enabled = email.contains("@") && !working) { Text(tr("Enviar", "Send")) } },
+        confirmButton = {
+            TextButton(onClick = { onRequest(email) }, enabled = email.contains("@") && !working) {
+                Text(tr("Enviar enlace", "Send link"), fontWeight = FontWeight.SemiBold)
+            }
+        },
         dismissButton = { TextButton(onClick = onDismiss, enabled = !working) { Text(tr("Cancelar", "Cancel")) } },
     )
 }
 
-private data class Destination(val route: String, val label: String, val icon: ImageVector)
+private data class Destination(val route: String, val icon: ImageVector, val selectedIcon: ImageVector)
+
 private val destinations = listOf(
-    Destination("home", "Inicio", Icons.Default.Home),
-    Destination("plan", "Plan", Icons.Default.CreditCard),
-    Destination("account", "Cuenta", Icons.Default.AccountCircle),
-    Destination("help", "Ayuda", Icons.Default.HelpOutline),
+    Destination("home", Icons.Outlined.Videocam, Icons.Default.Videocam),
+    Destination("plan", Icons.Outlined.CreditCard, Icons.Default.CreditCard),
+    Destination("account", Icons.Default.PersonOutline, Icons.Default.Person),
+    Destination("help", Icons.Outlined.HelpOutline, Icons.Default.HelpOutline),
 )
+
+@Composable
+private fun Destination.label(): String = when (route) {
+    "home" -> tr("Eventos", "Events")
+    "plan" -> tr("Plan", "Plan")
+    "account" -> tr("Cuenta", "Account")
+    else -> tr("Ayuda", "Help")
+}
 
 @Composable
 private fun MainShell(container: AppContainer, auth: AuthViewModel, profile: SessionProfile) {
@@ -300,35 +407,40 @@ private fun MainShell(container: AppContainer, auth: AuthViewModel, profile: Ses
     val route = backStack?.destination?.route
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = WindowInsets(0),
         bottomBar = {
             if (route in destinations.map { it.route }) {
-                NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
-                    destinations.forEach { destination ->
-                        NavigationBarItem(
-                            selected = route == destination.route,
-                            onClick = {
-                                nav.navigate(destination.route) {
-                                    popUpTo(nav.graph.findStartDestination().id) { saveState = true }
-                                    launchSingleTop = true
-                                    restoreState = true
-                                }
-                            },
-                            icon = { Icon(destination.icon, null) },
-                            label = {
-                                Text(when (destination.route) {
-                                    "home" -> tr("Inicio", "Home")
-                                    "plan" -> tr("Plan", "Plan")
-                                    else -> tr("Cuenta", "Account")
-                                })
-                            },
-                            colors = NavigationBarItemDefaults.colors(indicatorColor = MaterialTheme.colorScheme.primaryContainer),
-                        )
+                Column {
+                    HorizontalDivider(thickness = 0.5.dp, color = LocalCabinaExtraColors.current.separator)
+                    NavigationBar(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.97f), tonalElevation = 0.dp) {
+                        destinations.forEach { destination ->
+                            val selected = route == destination.route
+                            NavigationBarItem(
+                                selected = selected,
+                                onClick = {
+                                    nav.navigate(destination.route) {
+                                        popUpTo(nav.graph.findStartDestination().id) { saveState = true }
+                                        launchSingleTop = true
+                                        restoreState = true
+                                    }
+                                },
+                                icon = { Icon(if (selected) destination.selectedIcon else destination.icon, null) },
+                                label = { Text(destination.label(), style = MaterialTheme.typography.labelSmall) },
+                                colors = NavigationBarItemDefaults.colors(
+                                    selectedIconColor = MaterialTheme.colorScheme.primary,
+                                    selectedTextColor = MaterialTheme.colorScheme.primary,
+                                    indicatorColor = Color.Transparent,
+                                    unselectedIconColor = MaterialTheme.colorScheme.outline,
+                                    unselectedTextColor = MaterialTheme.colorScheme.outline,
+                                ),
+                            )
+                        }
                     }
                 }
             }
         },
     ) { padding ->
-        NavHost(nav, "home", Modifier.padding(padding)) {
+        NavHost(nav, "home", Modifier.padding(padding).consumeWindowInsets(padding)) {
             composable("home") {
                 HomeScreen(
                     container = container,
@@ -337,7 +449,15 @@ private fun MainShell(container: AppContainer, auth: AuthViewModel, profile: Ses
                     onOpenEvent = { nav.navigate("event/$it") },
                 )
             }
-            composable("create") { EventSetupScreen(container) { nav.popBackStack() } }
+            composable("create") {
+                EventConfiguratorScreen(
+                    container = container,
+                    eventId = null,
+                    onClose = { nav.popBackStack() },
+                    // Al crear, se abre el evento listo para grabar.
+                    onSaved = { id -> nav.navigate("event/$id") { popUpTo("create") { inclusive = true } } },
+                )
+            }
             composable("event/{eventId}") { entry ->
                 val eventId = requireNotNull(entry.arguments?.getString("eventId"))
                 EventScreen(
@@ -346,33 +466,40 @@ private fun MainShell(container: AppContainer, auth: AuthViewModel, profile: Ses
                     onBack = { nav.popBackStack() },
                     onRecord = { nav.navigate("camera/$eventId") },
                     onConfigure = { nav.navigate("event/$eventId/settings") },
+                    onKiosk = { nav.navigate("event/$eventId/kiosk") },
                 )
+            }
+            composable("event/{eventId}/kiosk") { entry ->
+                val eventId = requireNotNull(entry.arguments?.getString("eventId"))
+                KioskScreen(container, eventId) { nav.popBackStack() }
             }
             composable("event/{eventId}/settings") { entry ->
                 val eventId = requireNotNull(entry.arguments?.getString("eventId"))
-                PersonalizeEventScreen(
+                EventConfiguratorScreen(
                     container = container,
                     eventId = eventId,
-                    onBack = { nav.popBackStack() },
-                    onStartRecording = { presetId -> nav.navigate("camera/$eventId/$presetId") },
+                    onClose = { nav.popBackStack() },
+                    onSaved = { nav.popBackStack() },
                 )
             }
             composable("camera/{eventId}") { entry ->
                 val eventId = requireNotNull(entry.arguments?.getString("eventId"))
                 CameraScreen(container, eventId, onBack = { nav.popBackStack() })
             }
-            composable("camera/{eventId}/{presetId}") { entry ->
-                val eventId = requireNotNull(entry.arguments?.getString("eventId"))
-                val presetId = requireNotNull(entry.arguments?.getString("presetId"))
-                CameraScreen(container, eventId, presetId = presetId, onBack = { nav.popBackStack() })
-            }
             composable("plan") { SubscriptionScreen(container) }
             composable("account") {
                 AccountScreen(container, auth, profile, onHelp = { nav.navigate("help") }) { auth.logout() }
             }
-            composable("help") { HelpScreen { nav.navigate("home") { popUpTo("home") { inclusive = false } } } }
+            composable("help") { HelpScreen() }
         }
     }
+}
+
+/** Contenido de una pestaña principal: título grande y respeto de la barra de estado. */
+@Composable
+private fun rootContentPadding(): PaddingValues {
+    val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    return PaddingValues(start = 16.dp, end = 16.dp, top = top + 20.dp, bottom = 28.dp)
 }
 
 @Composable
@@ -390,84 +517,64 @@ private fun HomeScreen(
     var query by remember { mutableStateOf("") }
     var statusFilter by remember { mutableStateOf(EventStatusFilter.ALL) }
     val visibleEvents = filterEvents(events, query, statusFilter)
-    LazyColumn(
-        Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp),
-    ) {
-        item {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(tr("Hola, $firstName", "Hello, $firstName"), style = MaterialTheme.typography.headlineMedium)
-                    Text(tr("Listo para tu próximo evento.", "Ready for your next event."), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer) {
-                    Text(
-                        firstName.take(1).uppercase(),
-                        modifier = Modifier.padding(horizontal = 17.dp, vertical = 13.dp),
-                        color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.Bold,
+    PullToRefreshBox(isRefreshing = refreshing, onRefresh = { vm.refresh() }, modifier = Modifier.fillMaxSize()) {
+        LazyColumn(
+            Modifier.fillMaxSize(),
+            contentPadding = rootContentPadding(),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            item(key = "title") {
+                LargeTitle(
+                    title = tr("Eventos", "Events"),
+                    subtitle = tr("Hola, $firstName", "Hello, $firstName"),
+                    trailing = {
+                        SecondaryButton(tr("Nuevo", "New"), onCreate, icon = Icons.Default.Add)
+                    },
+                )
+            }
+            item(key = "search") {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 4.dp)) {
+                    SearchField(query, { query = it.take(80) }, tr("Buscar por nombre o categoría", "Search by name or category"))
+                    SegmentedControl(
+                        options = EventStatusFilter.entries.map { it to it.label() },
+                        selected = statusFilter,
+                        onSelect = { statusFilter = it },
                     )
                 }
             }
-        }
-        item {
-            CabinaHeroAction(
-                title = tr("Iniciar un evento", "Start an event"),
-                subtitle = tr("Configura la experiencia y empieza a grabar", "Set up the experience and start recording"),
-                icon = Icons.Default.Add,
-                onClick = onCreate,
-            )
-        }
-        error?.let {
-            item {
-                Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.error.copy(alpha = 0.08f)) {
-                    Text(it, Modifier.padding(14.dp), color = MaterialTheme.colorScheme.error)
+            error?.let { message -> item(key = "error") { InlineMessage(message, tone = BadgeTone.WARNING) } }
+            when {
+                events.isEmpty() && refreshing -> item(key = "loading") {
+                    Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                }
+                events.isEmpty() -> item(key = "empty") {
+                    EmptyState(
+                        icon = Icons.Outlined.Videocam,
+                        title = tr("Tu primer evento empieza aquí", "Your first event starts here"),
+                        message = tr(
+                            "Crea el evento, elige el efecto y la música, y la app guarda y sincroniza cada video.",
+                            "Create the event, pick the effect and music, and the app saves and syncs every video.",
+                        ),
+                        action = { PrimaryButton(tr("Crear evento", "Create event"), onCreate, icon = Icons.Default.Add) },
+                    )
+                }
+                visibleEvents.isEmpty() -> item(key = "no-results") {
+                    EmptyState(
+                        icon = Icons.Default.QuestionAnswer,
+                        title = tr("Sin resultados", "No results"),
+                        message = tr("No hay eventos con esos filtros.", "No events match those filters."),
+                    )
                 }
             }
-        }
-        item {
-            OutlinedTextField(
-                value = query,
-                onValueChange = { query = it.take(80) },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                label = { Text(tr("Buscar eventos", "Search events")) },
-                placeholder = { Text(tr("Nombre o categoría", "Name or category")) },
-                shape = RoundedCornerShape(14.dp),
-            )
-        }
-        item {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                EventStatusFilter.entries.forEach { filter ->
-                    item {
-                        FilterChip(
-                            selected = statusFilter == filter,
-                            onClick = { statusFilter = filter },
-                            label = { Text(filter.label()) },
-                        )
-                    }
+            items(visibleEvents, key = { it.id }) { event ->
+                val coverId = remember(event.settingsJson) {
+                    runCatching { eventSettingsJson.decodeFromString<EventSettingsDto>(event.settingsJson).coverAssetId }.getOrDefault("")
                 }
-            }
-        }
-        item { SectionHeading(tr("Eventos recientes", "Recent events"), if (refreshing) tr("Actualizando…", "Refreshing…") else "${visibleEvents.size}/${events.size}") }
-        if (events.isEmpty() && refreshing) item { LoadingCard() }
-        else if (events.isEmpty()) item { EmptyEventCard(onCreate) }
-        else if (visibleEvents.isEmpty()) item { EmptySearchCard() }
-        items(visibleEvents, key = { it.id }) { event ->
-            val coverId = remember(event.settingsJson) {
-                runCatching { eventSettingsJson.decodeFromString<EventSettingsDto>(event.settingsJson).coverAssetId }.getOrDefault("")
-            }
-            val coverPath = coverId.takeIf(String::isNotBlank)
-                ?.let(container.brandingAssetStore::fileFor)
-                ?.takeIf { it.isFile }
-                ?.absolutePath
-            EventCard(event, coverPath) { onOpenEvent(event.id) }
-        }
-        item {
-            TextButton(vm::refresh, enabled = !refreshing, modifier = Modifier.fillMaxWidth()) {
-                Icon(Icons.Default.Refresh, null, modifier = Modifier.size(18.dp))
-                Text("  Actualizar eventos")
+                val coverPath = coverId.takeIf(String::isNotBlank)
+                    ?.let(container.brandingAssetStore::fileFor)
+                    ?.takeIf { it.isFile }
+                    ?.absolutePath
+                EventCard(event, coverPath) { onOpenEvent(event.id) }
             }
         }
     }
@@ -498,34 +605,44 @@ private fun EventStatusFilter.label(): String = when (this) {
 }
 
 @Composable
+internal fun eventStatusLabel(status: String): Pair<String, BadgeTone> = when (status) {
+    "ACTIVE" -> tr("Activo", "Active") to BadgeTone.SUCCESS
+    "FINISHED" -> tr("Finalizado", "Finished") to BadgeTone.NEUTRAL
+    "DRAFT" -> tr("Borrador", "Draft") to BadgeTone.INFO
+    else -> status.lowercase().replaceFirstChar(Char::uppercase) to BadgeTone.NEUTRAL
+}
+
+@Composable
+internal fun formatEventDate(raw: String): String {
+    val locale = if (LocalAppLanguage.current == AppLanguage.EN) Locale.ENGLISH else Locale.forLanguageTag("es-MX")
+    return runCatching {
+        LocalDate.parse(raw.take(10)).format(DateTimeFormatter.ofPattern("d MMM yyyy", locale)).replace(".", "")
+    }.getOrDefault(raw.substringBefore('T'))
+}
+
+@Composable
 private fun EventCard(event: LocalEvent, coverPath: String?, onOpen: () -> Unit) {
-    Card(
-        onClick = onOpen,
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-    ) {
-        Column {
-            if (coverPath != null) {
-                EventCoverImage(coverPath, Modifier.fillMaxWidth().height(138.dp))
+    val (statusLabel, statusTone) = eventStatusLabel(event.status)
+    CabinaCard(onClick = onOpen) {
+        if (coverPath != null) {
+            EventCoverImage(coverPath, Modifier.fillMaxWidth().height(140.dp))
+        }
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            if (coverPath == null) IconTile(Icons.Default.Videocam, if (event.status == "ACTIVE") TileColors.Blue else TileColors.Gray, size = 42.dp)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(event.name, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    "${event.typeName} · ${formatEventDate(event.eventDate)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
             }
-            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text(event.name, style = MaterialTheme.typography.titleLarge)
-                        Text(event.typeName, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    StatusPill(
-                        label = if (event.status == "ACTIVE") "Activo" else event.status.lowercase().replaceFirstChar(Char::uppercase),
-                        positive = event.status == "ACTIVE",
-                    )
-                }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(event.eventDate.substringBefore('T'), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(if (event.status == "ACTIVE") "Continuar  →" else "Ver evento  →", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
-                }
-            }
+            StatusBadge(statusLabel, statusTone)
         }
     }
 }
@@ -533,271 +650,95 @@ private fun EventCard(event: LocalEvent, coverPath: String?, onOpen: () -> Unit)
 private val eventSettingsJson = Json { ignoreUnknownKeys = true }
 
 @Composable
-private fun EmptyEventCard(onCreate: () -> Unit) {
-    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-        Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Tu primer evento empieza aquí", style = MaterialTheme.typography.titleMedium)
-            Text("Crea el evento, configura el video y deja que la app se encargue de guardar y sincronizar.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            OutlinedButton(onCreate) { Text("Crear evento") }
-        }
-    }
-}
-
-@Composable
-private fun EmptySearchCard() {
-    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-        Text(
-            tr("No encontramos eventos con esos filtros.", "No events match those filters."),
-            modifier = Modifier.padding(20.dp),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
-}
-
-@Composable
-private fun LoadingCard() {
-    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-        Row(Modifier.padding(24.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
-            Text("Cargando eventos…", color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    }
-}
-
-@Composable
-private fun CreateEventScreen(container: AppContainer, onDone: () -> Unit) {
-    val vm: CreateEventViewModel = viewModel(factory = AppViewModelFactory(container))
-    val state by vm.state.collectAsStateWithLifecycle()
-    var name by remember { mutableStateOf("") }
-    var selectedType by remember { mutableStateOf("") }
-    var effectMode by remember { mutableStateOf("NORMAL") }
-    var overlayText by remember { mutableStateOf("") }
-    val brandingPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        uri?.let(vm::importBranding)
-    }
-    LaunchedEffect(state.created) { if (state.created) onDone() }
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        topBar = { CabinaTopBar("Nuevo evento", onDone) },
-    ) { padding ->
-        LazyColumn(
-            Modifier.fillMaxSize().padding(padding),
-            contentPadding = PaddingValues(20.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp),
-        ) {
-            item {
-                Text("Crea la experiencia", style = MaterialTheme.typography.headlineMedium)
-                Text("Solo necesitamos lo esencial. Podrás ajustar el resto después.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            item {
-                OutlinedTextField(
-                    name,
-                    { name = it },
-                    label = { Text("Nombre del evento") },
-                    placeholder = { Text("Ej. Boda Ana y Carlos") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(14.dp),
-                )
-            }
-            item { SectionHeading("Tipo de evento") }
-            if (state.loading) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
-            item {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(state.types, key = { it.id }) { type ->
-                        FilterChip(
-                            selected = selectedType == type.id,
-                            onClick = { selectedType = type.id },
-                            label = { Text(type.name) },
-                            leadingIcon = if (selectedType == type.id) ({ Icon(Icons.Default.Check, null, Modifier.size(16.dp)) }) else null,
-                        )
-                    }
-                }
-            }
-            item { SectionHeading("Experiencia de video") }
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    ChoiceCard(
-                        title = "Video normal",
-                        description = "Conserva el ritmo original de la grabación.",
-                        selected = effectMode == "NORMAL",
-                        onClick = { effectMode = "NORMAL" },
-                    )
-                    ChoiceCard(
-                        title = "Cámara lenta 0.5x",
-                        description = "Exporta una versión suave y conserva el original.",
-                        selected = effectMode == "SLOW_MOTION",
-                        onClick = { effectMode = "SLOW_MOTION" },
-                    )
-                    ChoiceCard(
-                        title = "Reversa",
-                        description = "Reproduce el movimiento de atrás hacia adelante, sin audio.",
-                        selected = effectMode == "REVERSE",
-                        onClick = { effectMode = "REVERSE" },
-                    )
-                    ChoiceCard(
-                        title = "Boomerang",
-                        description = "Reproduce el clip hacia adelante y de regreso, sin audio.",
-                        selected = effectMode == "BOOMERANG",
-                        onClick = { effectMode = "BOOMERANG" },
-                    )
-                }
-            }
-            item { SectionHeading("Firma del evento", "Opcional") }
-            item {
-                OutlinedTextField(
-                    value = overlayText,
-                    onValueChange = { overlayText = it.take(80) },
-                    label = { Text("Texto sobre el video") },
-                    placeholder = { Text("Ej. Ana & Carlos · 2026") },
-                    supportingText = { Text("Se coloca abajo y se adapta a vertical u horizontal.") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(14.dp),
-                )
-            }
-            item { SectionHeading("Logo sobre el video", "Opcional") }
-            item {
-                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                    Column(
-                        Modifier.fillMaxWidth().padding(17.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Text(
-                            if (state.brandingAssetId.isBlank()) "Sin logo seleccionado" else "Logo listo para exportar",
-                            style = MaterialTheme.typography.titleMedium,
-                        )
-                        Text(
-                            "PNG, JPG o WebP de hasta 5 MB. Se coloca en la esquina inferior derecha.",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                        if (state.importingBranding) {
-                            LinearProgressIndicator(Modifier.fillMaxWidth())
-                        } else {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OutlinedButton(
-                                    onClick = { brandingPicker.launch(arrayOf("image/png", "image/jpeg", "image/webp")) },
-                                ) {
-                                    Text(if (state.brandingAssetId.isBlank()) "Elegir imagen" else "Cambiar imagen")
-                                }
-                                if (state.brandingAssetId.isNotBlank()) {
-                                    TextButton(onClick = vm::removeBranding) { Text("Quitar") }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            state.error?.let { item { Text(it, color = MaterialTheme.colorScheme.error) } }
-            item {
-                Button(
-                    {
-                        vm.create(
-                            EventSetupDraft(
-                                name = name,
-                                typeId = selectedType,
-                                effectMode = effectMode,
-                                overlayText = overlayText,
-                            )
-                        )
-                    },
-                    enabled = !state.saving && !state.loading && !state.importingBranding,
-                    modifier = Modifier.fillMaxWidth().height(56.dp),
-                    shape = RoundedCornerShape(15.dp),
-                ) { Text(if (state.saving) "Creando…" else "Crear e iniciar evento") }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ChoiceCard(title: String, description: String, selected: Boolean, onClick: () -> Unit) {
-    Card(
-        onClick = onClick,
-        colors = CardDefaults.cardColors(
-            containerColor = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
-        ),
-        border = CardDefaults.outlinedCardBorder().takeIf { !selected },
-    ) {
-        Row(Modifier.fillMaxWidth().padding(17.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(title, style = MaterialTheme.typography.titleMedium)
-                Text(description, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-            }
-            if (selected) Icon(Icons.Default.Check, "Seleccionado", tint = MaterialTheme.colorScheme.primary)
-        }
-    }
-}
-
-@Composable
 private fun SubscriptionScreen(container: AppContainer) {
     val vm: SubscriptionViewModel = viewModel(factory = AppViewModelFactory(container))
     val state by vm.state.collectAsStateWithLifecycle()
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        topBar = {
-            TopAppBar(
-                title = { Text("Plan") },
-                actions = { IconButton(vm::refresh) { Icon(Icons.Default.Refresh, "Actualizar") } },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
-            )
-        },
-    ) { padding ->
-        Box(Modifier.fillMaxSize().padding(padding).padding(20.dp)) {
+    PullToRefreshBox(isRefreshing = state.loading && state.data != null, onRefresh = { vm.refresh() }, modifier = Modifier.fillMaxSize()) {
+        LazyColumn(
+            Modifier.fillMaxSize(),
+            contentPadding = rootContentPadding(),
+            verticalArrangement = Arrangement.spacedBy(24.dp),
+        ) {
+            item { LargeTitle(tr("Plan", "Plan")) }
+            val data = state.data
             when {
-                state.loading -> CircularProgressIndicator(Modifier.align(Alignment.Center))
-                state.data != null -> SubscriptionContent(state.data!!)
-                else -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(state.error.orEmpty(), color = MaterialTheme.colorScheme.error)
-                    Button(vm::refresh) { Text("Reintentar") }
+                data != null -> subscriptionContent(data)
+                state.loading -> item { Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() } }
+                else -> item {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        InlineMessage(state.error ?: tr("No se pudo cargar el plan.", "The plan could not be loaded."))
+                        SecondaryButton(tr("Reintentar", "Retry"), { vm.refresh() })
+                    }
                 }
             }
         }
     }
 }
 
-@Composable
-private fun SubscriptionContent(subscription: SubscriptionDto) {
-    Column(verticalArrangement = Arrangement.spacedBy(18.dp), modifier = Modifier.fillMaxWidth()) {
-        Text("Tu suscripción", style = MaterialTheme.typography.headlineMedium)
-        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primary)) {
-            Column(Modifier.fillMaxWidth().padding(22.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                StatusPill(if (subscription.grantsAccess) "Activo" else subscription.status, positive = subscription.grantsAccess)
-                Text(subscription.plan?.name ?: "Sin plan activo", color = Color.White, style = MaterialTheme.typography.headlineMedium)
-                subscription.plan?.let { Text("${it.price} ${it.currency}", color = Color.White.copy(alpha = 0.8f)) }
+private fun androidx.compose.foundation.lazy.LazyListScope.subscriptionContent(subscription: SubscriptionDto) {
+    item {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(20.dp))
+                .background(Brush.linearGradient(listOf(Color(0xFF0A84FF), Color(0xFF5E5CE6))))
+                .padding(22.dp),
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    (if (subscription.grantsAccess) tr("Activo", "Active") else subscription.status).uppercase(),
+                    color = Color.White.copy(alpha = 0.85f),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(subscription.plan?.name ?: tr("Sin plan activo", "No active plan"), color = Color.White, style = MaterialTheme.typography.headlineLarge)
+                subscription.plan?.let { Text("${it.price} ${it.currency}", color = Color.White.copy(alpha = 0.9f), style = MaterialTheme.typography.bodyLarge) }
+                subscription.expiresAt?.let {
+                    Text(tr("Vigente hasta ${it.take(10)}", "Valid until ${it.take(10)}"), color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.bodySmall)
+                }
             }
         }
-        subscription.plan?.let { plan ->
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-                    UsageMetric("Eventos este mes", subscription.usage.eventsThisMonth, plan.maxEventsPerMonth)
-                    UsageMetric("Dispositivos activos", subscription.usage.activeDevices, plan.maxDevices)
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    Metric("Retención en la nube", "${plan.retentionDays} días")
-                }
+    }
+    subscription.plan?.let { plan ->
+        item {
+            GroupedSection(header = tr("Uso este mes", "Usage this month")) {
+                row { UsageRow(tr("Eventos", "Events"), subscription.usage.eventsThisMonth.toLong(), plan.maxEventsPerMonth.toLong()) { "$it" } }
+                row { UsageRow(tr("Dispositivos activos", "Active devices"), subscription.usage.activeDevices.toLong(), plan.maxDevices.toLong()) { "$it" } }
+                row { UsageRow(tr("Almacenamiento", "Storage"), subscription.usage.storageBytes, plan.maxStorageBytes, ::formatStorage) }
+            }
+        }
+        item {
+            GroupedSection(header = tr("Incluye", "Includes")) {
+                row { GroupedRow(tr("Retención en la nube", "Cloud retention"), value = tr("${plan.retentionDays} días", "${plan.retentionDays} days")) }
+                row { GroupedRow(tr("Marca personalizada", "Custom branding"), value = if (plan.brandingEnabled) tr("Sí", "Yes") else tr("No", "No")) }
             }
         }
     }
 }
 
 @Composable
-private fun UsageMetric(label: String, value: Int, maximum: Int) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Metric(label, "$value / $maximum")
+private fun UsageRow(label: String, value: Long, maximum: Long, format: (Long) -> String) {
+    val fraction = if (maximum > 0) (value.toFloat() / maximum).coerceIn(0f, 1f) else 0f
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth()) {
+            Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+            Text("${format(value)} / ${format(maximum)}", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         LinearProgressIndicator(
-            progress = { if (maximum > 0) (value.toFloat() / maximum).coerceIn(0f, 1f) else 0f },
-            modifier = Modifier.fillMaxWidth().height(7.dp),
+            progress = { fraction },
+            modifier = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape),
+            color = if (fraction > 0.9f) LocalCabinaExtraColors.current.warning else MaterialTheme.colorScheme.primary,
+            trackColor = LocalCabinaExtraColors.current.fill,
+            drawStopIndicator = {},
         )
     }
 }
 
-@Composable
-private fun Metric(label: String, value: String) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(value, fontWeight = FontWeight.SemiBold)
-    }
+internal fun formatStorage(bytes: Long): String = when {
+    bytes >= 1L shl 30 -> "%.1f GB".format(bytes / (1L shl 30).toDouble())
+    bytes >= 1L shl 20 -> "${bytes / (1L shl 20)} MB"
+    bytes >= 1L shl 10 -> "${bytes / (1L shl 10)} KB"
+    else -> "$bytes B"
 }
 
 @Composable
@@ -807,114 +748,145 @@ private fun AccountScreen(container: AppContainer, auth: AuthViewModel, profile:
     val retentionDays by vm.retentionDays.collectAsStateWithLifecycle()
     val language by vm.language.collectAsStateWithLifecycle()
     val kioskMode by vm.kioskMode.collectAsStateWithLifecycle()
+    val kioskWelcomeMessage by vm.kioskWelcomeMessage.collectAsStateWithLifecycle()
+    var kioskWelcomeDraft by remember(kioskWelcomeMessage) { mutableStateOf(kioskWelcomeMessage) }
     val authWorking by auth.working.collectAsStateWithLifecycle()
     val authError by auth.error.collectAsStateWithLifecycle()
     var editProfile by remember { mutableStateOf(false) }
     var changePassword by remember { mutableStateOf(false) }
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        topBar = { TopAppBar(title = { Text(tr("Cuenta", "Account")) }, colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)) },
-    ) { padding ->
-        LazyColumn(
-            Modifier.fillMaxSize().padding(padding),
-            contentPadding = PaddingValues(20.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp),
-        ) {
-            item {
-                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                    Row(Modifier.fillMaxWidth().padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer) {
-                            Icon(Icons.Default.AccountCircle, null, Modifier.padding(12.dp).size(28.dp), tint = MaterialTheme.colorScheme.primary)
-                        }
-                        Column(Modifier.padding(start = 14.dp)) {
-                            Text(listOf(profile.user.firstName, profile.user.lastName).filter(String::isNotBlank).joinToString(" ").ifBlank { profile.operator.name }, style = MaterialTheme.typography.titleLarge)
-                            Text(profile.user.email, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(profile.operator.role, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
-                        }
+    var confirmLogout by remember { mutableStateOf(false) }
+    val fullName = listOf(profile.user.firstName, profile.user.lastName).filter(String::isNotBlank).joinToString(" ").ifBlank { profile.operator.name }
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        contentPadding = rootContentPadding(),
+        verticalArrangement = Arrangement.spacedBy(24.dp),
+    ) {
+        item { LargeTitle(tr("Cuenta", "Account")) }
+        item {
+            CabinaCard(onClick = { editProfile = true }) {
+                Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Box(
+                        Modifier.size(58.dp).clip(CircleShape).background(Brush.linearGradient(listOf(Color(0xFF8E8E93), Color(0xFF636366)))),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            fullName.split(' ').filter(String::isNotBlank).take(2).joinToString("") { it.take(1).uppercase() },
+                            color = Color.White,
+                            style = MaterialTheme.typography.headlineSmall,
+                        )
                     }
-                    OutlinedButton(onClick = { editProfile = true }, modifier = Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, bottom = 18.dp)) {
-                        Text(tr("Editar perfil", "Edit profile"))
-                    }
-                    TextButton(onClick = { changePassword = true }, modifier = Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, bottom = 10.dp)) {
-                        Text(tr("Cambiar contraseña", "Change password"))
-                    }
-                }
-            }
-            item { SectionHeading(tr("Sincronización", "Sync")) }
-            item {
-                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                    Row(Modifier.fillMaxWidth().padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(tr("Usar datos móviles", "Use mobile data"), style = MaterialTheme.typography.titleMedium)
-                            Text(tr("Desactívalo para esperar una conexión Wi-Fi.", "Turn this off to wait for Wi-Fi."), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-                        }
-                        Switch(mobileUpload, vm::setUploadOnMobile)
-                    }
-                }
-            }
-            item { SectionHeading(tr("Conservar originales", "Keep originals")) }
-            item {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf(1 to "1 día", 3 to "3 días", 7 to "7 días", 0 to "Siempre").forEach { (days, label) ->
-                        FilterChip(
-                            selected = retentionDays == days,
-                            onClick = { vm.setRetentionDays(days) },
-                            label = { Text(label) },
-                            modifier = Modifier.weight(1f),
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(fullName, style = MaterialTheme.typography.headlineSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(profile.user.email, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            "${profile.operator.name} · ${if (profile.operator.role == "OWNER") tr("Propietario", "Owner") else tr("Empleado", "Employee")}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
             }
-            item { Text(tr("Solo se eliminan archivos confirmados por el servidor.", "Only files confirmed by the server are deleted."), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall) }
-            item { SectionHeading(tr("Idioma", "Language")) }
-            item {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(
-                        selected = language == "es",
-                        onClick = { vm.setLanguage("es") },
-                        label = { Text("Español") },
-                        leadingIcon = { Icon(Icons.Default.Language, null, Modifier.size(18.dp)) },
-                        modifier = Modifier.weight(1f),
-                    )
-                    FilterChip(
-                        selected = language == "en",
-                        onClick = { vm.setLanguage("en") },
-                        label = { Text("English") },
-                        leadingIcon = { Icon(Icons.Default.Language, null, Modifier.size(18.dp)) },
-                        modifier = Modifier.weight(1f),
+        }
+        item {
+            GroupedSection {
+                row { GroupedRow(tr("Editar perfil", "Edit profile"), icon = Icons.Default.Person, iconColor = TileColors.Blue, onClick = { editProfile = true }) }
+                row { GroupedRow(tr("Cambiar contraseña", "Change password"), icon = Icons.Default.Key, iconColor = TileColors.Gray, onClick = { changePassword = true }) }
+            }
+        }
+        item {
+            GroupedSection(
+                header = tr("Sincronización", "Sync"),
+                footer = tr("Solo se borran del teléfono los videos que el servidor ya confirmó.", "Only videos already confirmed by the server are removed from the phone."),
+            ) {
+                row {
+                    SwitchRow(
+                        title = tr("Usar datos móviles", "Use mobile data"),
+                        subtitle = tr("Apágalo para subir solo con Wi-Fi", "Turn off to upload only on Wi-Fi"),
+                        icon = Icons.Default.SignalCellularAlt,
+                        iconColor = TileColors.Green,
+                        checked = mobileUpload,
+                        onCheckedChange = vm::setUploadOnMobile,
                     )
                 }
+                row {
+                    SegmentedRow(tr("Conservar originales en el teléfono", "Keep originals on the phone"), content = {
+                        SegmentedControl(
+                            options = listOf(1 to tr("1 día", "1 day"), 3 to tr("3 días", "3 days"), 7 to tr("7 días", "7 days"), 0 to tr("Siempre", "Always")),
+                            selected = retentionDays,
+                            onSelect = vm::setRetentionDays,
+                        )
+                    })
+                }
             }
-            item { SectionHeading(tr("Operación", "Operation")) }
-            item {
-                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                    Row(Modifier.fillMaxWidth().padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(tr("Modo kiosco", "Kiosk mode"), style = MaterialTheme.typography.titleMedium)
-                            Text(
-                                tr("Oculta las barras del sistema para operar a pantalla completa.", "Hides system bars for full-screen event operation."),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                style = MaterialTheme.typography.bodySmall,
-                            )
-                        }
-                        Switch(kioskMode, vm::setKioskMode)
+        }
+        item {
+            GroupedSection(header = tr("Idioma", "Language")) {
+                row {
+                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        IconTile(Icons.Default.Language, TileColors.Indigo)
+                        SegmentedControl(
+                            options = listOf("es" to "Español", "en" to "English"),
+                            selected = language,
+                            onSelect = vm::setLanguage,
+                        )
                     }
                 }
             }
-            item { SectionHeading(tr("Soporte", "Support")) }
-            item {
-                Card(onClick = onHelp, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                    Row(Modifier.fillMaxWidth().padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.HelpOutline, null, tint = MaterialTheme.colorScheme.primary)
-                        Column(Modifier.weight(1f).padding(start = 14.dp)) {
-                            Text(tr("Ayuda y preguntas frecuentes", "Help and frequently asked questions"), style = MaterialTheme.typography.titleMedium)
-                            Text(tr("Contacta al equipo por WhatsApp.", "Contact the team on WhatsApp."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        item {
+            GroupedSection(
+                header = tr("Kiosco", "Kiosk"),
+                footer = tr("El nombre del evento se muestra automáticamente en el kiosco.", "The event name is shown automatically in the kiosk."),
+            ) {
+                row {
+                    SwitchRow(
+                        title = tr("Modo kiosco", "Kiosk mode"),
+                        subtitle = tr("Oculta las barras del sistema y fija la app", "Hides system bars and pins the app"),
+                        icon = Icons.Default.Lock,
+                        iconColor = TileColors.Orange,
+                        checked = kioskMode,
+                        onCheckedChange = vm::setKioskMode,
+                    )
+                }
+                row {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        CabinaTextField(
+                            value = kioskWelcomeDraft,
+                            onValueChange = { kioskWelcomeDraft = it.take(140) },
+                            label = tr("Mensaje de bienvenida", "Welcome message"),
+                            placeholder = tr("¡Bienvenidos! Graba tu video 360", "Welcome! Record your 360 video"),
+                            singleLine = false,
+                            minLines = 2,
+                        )
+                        AnimatedVisibility(kioskWelcomeDraft != kioskWelcomeMessage) {
+                            SecondaryButton(tr("Guardar mensaje", "Save message"), { vm.setKioskWelcomeMessage(kioskWelcomeDraft) }, modifier = Modifier.fillMaxWidth())
                         }
-                        Text("→", color = MaterialTheme.colorScheme.primary)
                     }
                 }
             }
-            item { OutlinedButton(onLogout, modifier = Modifier.fillMaxWidth().height(52.dp)) { Text(tr("Cerrar sesión", "Sign out")) } }
+        }
+        item {
+            GroupedSection(header = tr("Soporte", "Support")) {
+                row { GroupedRow(tr("Ayuda y preguntas frecuentes", "Help and FAQ"), icon = Icons.Default.HelpOutline, iconColor = TileColors.Teal, onClick = onHelp) }
+            }
+        }
+        item {
+            GroupedSection {
+                row {
+                    Box(Modifier.fillMaxWidth().defaultMinSize(minHeight = 50.dp).pressable { confirmLogout = true }, contentAlignment = Alignment.Center) {
+                        Text(tr("Cerrar sesión", "Sign out"), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyLarge)
+                    }
+                }
+            }
+        }
+        item {
+            Text(
+                "bingla360 · ${BuildConfig.VERSION_NAME}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
     }
     if (editProfile) {
@@ -937,6 +909,20 @@ private fun AccountScreen(container: AppContainer, auth: AuthViewModel, profile:
             },
         )
     }
+    if (confirmLogout) {
+        AlertDialog(
+            onDismissRequest = { confirmLogout = false },
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = { Text(tr("¿Cerrar sesión?", "Sign out?")) },
+            text = { Text(tr("Los videos pendientes se seguirán subiendo cuando vuelvas a entrar.", "Pending videos will keep uploading when you sign in again.")) },
+            confirmButton = {
+                TextButton({ confirmLogout = false; onLogout() }) {
+                    Text(tr("Cerrar sesión", "Sign out"), color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = { TextButton({ confirmLogout = false }) { Text(tr("Cancelar", "Cancel")) } },
+        )
+    }
 }
 
 @Composable
@@ -951,17 +937,18 @@ private fun ProfileDialog(
     var lastName by remember(profile.user.id) { mutableStateOf(profile.user.lastName) }
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
         title = { Text(tr("Editar perfil", "Edit profile")) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(firstName, { firstName = it.take(150) }, label = { Text(tr("Nombre", "First name")) }, singleLine = true)
-                OutlinedTextField(lastName, { lastName = it.take(150) }, label = { Text(tr("Apellidos", "Last name")) }, singleLine = true)
-                error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                CabinaTextField(firstName, { firstName = it.take(150) }, tr("Nombre", "First name"), keyboardOptions = NameKeyboard, fieldModifier = Modifier.autofill(ContentType.PersonFirstName))
+                CabinaTextField(lastName, { lastName = it.take(150) }, tr("Apellidos", "Last name"), keyboardOptions = NameKeyboard, fieldModifier = Modifier.autofill(ContentType.PersonLastName))
+                error?.let { InlineMessage(it) }
             }
         },
         confirmButton = {
             TextButton(onClick = { onSave(firstName, lastName) }, enabled = firstName.isNotBlank() && !working) {
-                Text(if (working) tr("Guardando…", "Saving…") else tr("Guardar", "Save"))
+                Text(if (working) tr("Guardando…", "Saving…") else tr("Guardar", "Save"), fontWeight = FontWeight.SemiBold)
             }
         },
         dismissButton = { TextButton(onClick = onDismiss, enabled = !working) { Text(tr("Cancelar", "Cancel")) } },
@@ -978,21 +965,23 @@ private fun PasswordDialog(
     var current by remember { mutableStateOf("") }
     var next by remember { mutableStateOf("") }
     var confirmation by remember { mutableStateOf("") }
+    val mismatch = confirmation.isNotEmpty() && next != confirmation
     val valid = current.isNotBlank() && next.length >= 8 && next == confirmation && !working
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
         title = { Text(tr("Cambiar contraseña", "Change password")) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(current, { current = it }, label = { Text(tr("Contraseña actual", "Current password")) }, visualTransformation = PasswordVisualTransformation(), singleLine = true)
-                OutlinedTextField(next, { next = it }, label = { Text(tr("Nueva contraseña", "New password")) }, supportingText = { Text(tr("Usa al menos 8 caracteres.", "Use at least 8 characters.")) }, visualTransformation = PasswordVisualTransformation(), singleLine = true)
-                OutlinedTextField(confirmation, { confirmation = it }, label = { Text(tr("Confirmar contraseña", "Confirm password")) }, visualTransformation = PasswordVisualTransformation(), singleLine = true)
-                error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.verticalScroll(rememberScrollState())) {
+                CabinaTextField(current, { current = it }, tr("Contraseña actual", "Current password"), visualTransformation = PasswordVisualTransformation(), keyboardOptions = PasswordNextKeyboard, fieldModifier = Modifier.autofill(ContentType.Password))
+                CabinaTextField(next, { next = it }, tr("Nueva contraseña", "New password"), supportingText = tr("Al menos 8 caracteres. Se cerrará la sesión en tus otros dispositivos.", "At least 8 characters. Your other devices will be signed out."), visualTransformation = PasswordVisualTransformation(), keyboardOptions = PasswordNextKeyboard, fieldModifier = Modifier.autofill(ContentType.NewPassword))
+                CabinaTextField(confirmation, { confirmation = it }, tr("Confirmar contraseña", "Confirm password"), isError = mismatch, supportingText = if (mismatch) tr("No coincide.", "Does not match.") else null, visualTransformation = PasswordVisualTransformation(), keyboardOptions = PasswordDoneKeyboard, fieldModifier = Modifier.autofill(ContentType.NewPassword))
+                error?.let { InlineMessage(it) }
             }
         },
         confirmButton = {
             TextButton(onClick = { onSave(current, next, confirmation) }, enabled = valid) {
-                Text(if (working) tr("Guardando…", "Saving…") else tr("Actualizar", "Update"))
+                Text(if (working) tr("Guardando…", "Saving…") else tr("Actualizar", "Update"), fontWeight = FontWeight.SemiBold)
             }
         },
         dismissButton = { TextButton(onClick = onDismiss, enabled = !working) { Text(tr("Cancelar", "Cancel")) } },
@@ -1001,92 +990,93 @@ private fun PasswordDialog(
 
 private data class HelpQuestion(val esQuestion: String, val enQuestion: String, val esAnswer: String, val enAnswer: String)
 
+private val helpQuestions = listOf(
+    HelpQuestion("¿Qué hago si un video no se sube?", "What if a video does not upload?", "Mantén la app abierta y revisa la conexión. La subida se reanuda sola donde se quedó.", "Keep the app open and check the connection. The upload resumes where it stopped."),
+    HelpQuestion("¿Puedo grabar sin internet?", "Can I record offline?", "Sí. El video se graba y se procesa en el teléfono, y se envía cuando vuelve la conexión. Solo si un teléfono no puede hacer Reversa, Boomerang o Ritmo 360, esos efectos se terminan en el servidor.", "Yes. The video is recorded and processed on the phone, and sent when the connection returns. Only if a phone can't do Reverse, Boomerang or Ritmo 360 does the server finish them."),
+    HelpQuestion("¿Cómo cambio el efecto, la música o el diseño?", "How do I change the effect, music or design?", "Abre el evento y toca Configurar. Es la misma pantalla que al crearlo; los cambios aplican a los videos nuevos.", "Open the event and tap Configure. It is the same screen used to create it; changes apply to new videos."),
+    HelpQuestion("¿Dónde encuentra el invitado su video?", "Where does a guest find their video?", "Al terminar cada video aparece su QR. También puedes mostrar el QR general del evento con todos los videos.", "Each video shows its QR when it is ready. You can also show the event QR with every video."),
+)
+
 @Composable
-private fun HelpScreen(onBack: () -> Unit) {
+private fun HelpScreen() {
     val context = LocalContext.current
-    val questions = listOf(
-        HelpQuestion("¿Qué hago si un video no se sube?", "What if a video does not upload?", "Mantén la aplicación abierta y revisa la conexión. La carga se reintenta automáticamente.", "Keep the app open and check the connection. Uploads retry automatically."),
-        HelpQuestion("¿Puedo grabar sin internet?", "Can I record offline?", "Sí. La captura se guarda en el teléfono y se sincroniza cuando vuelve la conexión.", "Yes. Captures are saved on the phone and synced when the connection returns."),
-        HelpQuestion("¿Cómo cambio el diseño de un evento?", "How do I change an event design?", "Abre el evento, toca Editar evento y avanza hasta Diseño. Los cambios se aplican a las capturas nuevas.", "Open the event, tap Edit event and continue to Design. Changes apply to new captures."),
-        HelpQuestion("¿Dónde encuentra el invitado su video?", "Where does a guest find their video?", "Abre el QR del video o el QR general del evento y compártelo con el invitado.", "Open the video QR or the event QR and share it with the guest."),
-    )
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        topBar = { CabinaTopBar(tr("Ayuda", "Help"), onBack) },
-    ) { padding ->
-        LazyColumn(
-            Modifier.fillMaxSize().padding(padding),
-            contentPadding = PaddingValues(20.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            item {
-                Text(tr("¿Necesitas ayuda?", "Need help?"), style = MaterialTheme.typography.headlineMedium)
-                Text(tr("Encuentra una respuesta rápida o habla con nuestro equipo.", "Find a quick answer or talk to our team."), color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            item {
-                Button(
-                    onClick = {
-                        val number = BuildConfig.WHATSAPP_NUMBER
-                        if (number.isNotBlank()) {
-                            val message = Uri.encode("Hola, necesito ayuda con Cabina 360")
-                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$number?text=$message")))
-                        }
-                    },
-                    enabled = BuildConfig.WHATSAPP_NUMBER.isNotBlank(),
-                    modifier = Modifier.fillMaxWidth().height(54.dp),
-                    shape = RoundedCornerShape(14.dp),
-                ) {
-                    Icon(Icons.Default.Chat, null)
-                    Text(tr("Contactar por WhatsApp", "Contact on WhatsApp"), Modifier.padding(start = 10.dp))
-                }
-                if (BuildConfig.WHATSAPP_NUMBER.isBlank()) {
+    val language = LocalAppLanguage.current
+    var expanded by remember { mutableStateOf<String?>(null) }
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        contentPadding = rootContentPadding(),
+        verticalArrangement = Arrangement.spacedBy(24.dp),
+    ) {
+        item { LargeTitle(tr("Ayuda", "Help")) }
+        item {
+            CabinaCard {
+                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    IconTile(Icons.Default.Chat, TileColors.Green, size = 44.dp)
+                    Text(tr("¿Necesitas ayuda?", "Need help?"), style = MaterialTheme.typography.headlineSmall)
                     Text(
-                        tr("El número de soporte aún no está configurado.", "The support number has not been configured yet."),
-                        style = MaterialTheme.typography.bodySmall,
+                        tr("Escríbenos por WhatsApp y te respondemos lo antes posible.", "Message us on WhatsApp and we will reply as soon as possible."),
+                        style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 8.dp),
                     )
+                    PrimaryButton(
+                        text = tr("Contactar por WhatsApp", "Contact on WhatsApp"),
+                        onClick = {
+                            val number = BuildConfig.WHATSAPP_NUMBER
+                            if (number.isNotBlank()) {
+                                val message = Uri.encode("Hola, necesito ayuda con bingla360")
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$number?text=$message")))
+                            }
+                        },
+                        enabled = BuildConfig.WHATSAPP_NUMBER.isNotBlank(),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    if (BuildConfig.WHATSAPP_NUMBER.isBlank()) {
+                        Text(tr("El número de soporte aún no está configurado.", "The support number has not been configured yet."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
             }
-            item { SectionHeading(tr("Preguntas frecuentes", "Frequently asked questions")) }
-            items(questions) { question -> HelpQuestionCard(question) }
+        }
+        item {
+            GroupedSection(header = tr("Preguntas frecuentes", "Frequently asked questions")) {
+                helpQuestions.forEach { question ->
+                    row {
+                        val open = expanded == question.esQuestion
+                        Column(
+                            Modifier.fillMaxWidth().pressable(onClickLabel = if (open) tr("Ocultar respuesta", "Hide answer") else tr("Ver respuesta", "Show answer")) {
+                                expanded = if (open) null else question.esQuestion
+                            }.padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    if (language == AppLanguage.EN) question.enQuestion else question.esQuestion,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    fontWeight = FontWeight.Medium,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Icon(if (open) Icons.Default.ExpandLess else Icons.Default.ExpandMore, null, tint = MaterialTheme.colorScheme.outline)
+                            }
+                            AnimatedVisibility(open) {
+                                Text(
+                                    if (language == AppLanguage.EN) question.enAnswer else question.esAnswer,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
-}
-
-@Composable
-private fun HelpQuestionCard(question: HelpQuestion) {
-    var expanded by remember { mutableStateOf(false) }
-    Card(onClick = { expanded = !expanded }, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-        Column(Modifier.fillMaxWidth().padding(17.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    if (LocalAppLanguage.current == AppLanguage.EN) question.enQuestion else question.esQuestion,
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.weight(1f),
-                )
-                Icon(Icons.Default.ExpandMore, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            if (expanded) {
-                Text(
-                    if (LocalAppLanguage.current == AppLanguage.EN) question.enAnswer else question.esAnswer,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun CabinaTopBar(title: String, onBack: () -> Unit) {
-    TopAppBar(
-        title = { Text(title) },
-        navigationIcon = { IconButton(onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Volver") } },
-        colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
-    )
 }
 
 @Composable
 private fun LoadingScreen(modifier: Modifier = Modifier) {
-    Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+    Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(18.dp)) {
+            AppMark(64)
+            CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+        }
+    }
 }

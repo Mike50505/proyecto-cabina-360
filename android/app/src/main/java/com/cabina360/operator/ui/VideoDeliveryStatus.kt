@@ -22,6 +22,11 @@ fun LocalVideo.deliveryStatus(): VideoDeliveryStatus = when {
         "Requiere atención",
         lastError ?: "No se pudo completar la entrega.",
     )
+    processingState == "COMPLETED" && uploadState == "AWAITING_APPROVAL" -> VideoDeliveryStatus(
+        VideoDeliveryStage.REVIEW,
+        "Revisar resultado",
+        "Muéstralo al invitado y acéptalo para subirlo.",
+    )
     status in setOf("EXPIRED", "PENDING_DELETE", "DELETED") -> VideoDeliveryStatus(
         VideoDeliveryStage.EXPIRED,
         "Expirado",

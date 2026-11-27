@@ -65,6 +65,15 @@ def _probe(path: Path) -> int:
     return round(duration * 1000)
 
 
+# "reverse" guarda todos los cuadros sin comprimir en RAM: un 4K de 30 s superaba
+# los 10 GB. Se limita el lado mayor a 1920 px (1080p) solo para efectos temporales.
+TEMPORAL_MAX_EDGE = 1920
+TEMPORAL_SCALE = (
+    f"scale='min({TEMPORAL_MAX_EDGE},iw)':'min({TEMPORAL_MAX_EDGE},ih)'"
+    ":force_original_aspect_ratio=decrease:force_divisible_by=2"
+)
+
+
 def temporal_effect_command(
     source: Path,
     output: Path,
@@ -75,11 +84,11 @@ def temporal_effect_command(
 ) -> list[str]:
     common = ["ffmpeg", "-v", "error", "-y", "-i", str(source)]
     if mode == "REVERSE":
-        filters = ["-vf", "reverse,setpts=PTS-STARTPTS", "-map", "0:v:0"]
+        filters = ["-vf", f"{TEMPORAL_SCALE},reverse,setpts=PTS-STARTPTS", "-map", "0:v:0"]
     elif mode == "BOOMERANG":
         filters = [
             "-filter_complex",
-            "[0:v]split=2[forward][backward];"
+            f"[0:v]{TEMPORAL_SCALE},split=2[forward][backward];"
             "[backward]reverse,setpts=PTS-STARTPTS[reverse];"
             "[forward][reverse]concat=n=2:v=1:a=0[outv]",
             "-map",
@@ -89,7 +98,7 @@ def temporal_effect_command(
         half = duration_ms / 2_000
         filters = [
             "-filter_complex",
-            f"[0:v]split=2[firstsrc][secondsrc];"
+            f"[0:v]{TEMPORAL_SCALE},split=2[firstsrc][secondsrc];"
             f"[firstsrc]trim=start=0:end={half:.6f},setpts=PTS-STARTPTS[first];"
             f"[secondsrc]trim=start={half:.6f},setpts=2*(PTS-STARTPTS)[slow];"
             "[first][slow]concat=n=2:v=1:a=0[forward];"

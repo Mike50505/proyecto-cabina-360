@@ -27,6 +27,19 @@ class OverlayElementSerializer(serializers.Serializer):
     scale = serializers.FloatField(min_value=0.2, max_value=4, default=1)
     rotation = serializers.FloatField(min_value=-180, max_value=180, default=0)
     z_index = serializers.IntegerField(min_value=0, max_value=100, default=1)
+    # Estilo del editor (opcionales: los diseños guardados antes se ven igual que siempre).
+    opacity = serializers.FloatField(min_value=0.1, max_value=1, default=1)
+    flip_x = serializers.BooleanField(default=False)
+    stroke_width = serializers.FloatField(min_value=0, max_value=0.2, default=0)
+    stroke_color = serializers.RegexField(r"^#[0-9A-Fa-f]{6}$", default="#000000")
+    shadow = serializers.BooleanField(default=False)
+    background_color = serializers.RegexField(r"^(#[0-9A-Fa-f]{6})?$", allow_blank=True, default="")
+    letter_spacing = serializers.FloatField(min_value=-0.1, max_value=0.5, default=0)
+
+    def validate_content(self, value):
+        if value.count("\n") > 2:
+            raise serializers.ValidationError("El texto admite hasta 3 renglones.")
+        return value
 
     def validate(self, attrs):
         if attrs["type"] == "STICKER" and not attrs["asset"]:
@@ -65,10 +78,12 @@ class EventSettingsSerializer(serializers.Serializer):
     resolution = serializers.ChoiceField(choices=("720p", "1080p", "4K"))
     camera_id = serializers.CharField(max_length=180)
     bitrate_mode = serializers.ChoiceField(
-        choices=("AUTOMATIC", "LOW", "MEDIUM", "HIGH", "ADVANCED"),
+        choices=("AUTOMATIC", "LOW", "MEDIUM", "HIGH", "MAXIMUM", "ADVANCED"),
         default="AUTOMATIC",
     )
     bitrate = serializers.IntegerField(min_value=500_000, max_value=100_000_000, required=False)
+    # Cuadros por segundo de la grabación (60 hace la cámara lenta más fluida).
+    frame_rate = serializers.ChoiceField(choices=(24, 30, 60), default=30)
     duration_seconds = serializers.IntegerField(min_value=3, max_value=30)
     countdown_seconds = serializers.IntegerField(min_value=0, max_value=5, default=3)
     orientation = serializers.ChoiceField(choices=("PORTRAIT", "LANDSCAPE"))

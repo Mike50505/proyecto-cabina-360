@@ -1,3 +1,5 @@
+import os
+import secrets
 from datetime import timedelta
 
 from django.conf import settings
@@ -15,7 +17,8 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser):
         parser.add_argument("--email", default="demo@cabina360.local")
-        parser.add_argument("--password", default="Cabina360Demo!")
+        # Sin contraseña escrita en el código: --password, DEMO_PASSWORD o una aleatoria.
+        parser.add_argument("--password", default=None)
 
     @transaction.atomic
     def handle(self, *args, **options):
@@ -23,7 +26,7 @@ class Command(BaseCommand):
             raise CommandError("seed_demo solo puede ejecutarse con DEBUG=true.")
 
         email = options["email"].strip().lower()
-        password = options["password"]
+        password = options["password"] or os.getenv("DEMO_PASSWORD") or secrets.token_urlsafe(12)
         if len(password) < 8:
             raise CommandError("La contraseña debe tener al menos 8 caracteres.")
 

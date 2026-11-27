@@ -1,10 +1,12 @@
 {% extends "public_gallery/base.html" %}
-{% block title %}Contenido no disponible{% endblock %}
+{% block title %}Contenido no disponible · bingla360{% endblock %}
 {% block content %}
-<section class="card">
-  <div class="eyebrow">Cabina 360</div>
-  <h1>Este contenido ya no está disponible</h1>
-  <p>El evento pudo finalizar su periodo de publicación o ser desactivado por el operador.</p>
+<section class="hero">
+  <div class="hero-body">
+    <span class="badge-icon" aria-hidden="true"><svg class="icon icon-lg"><use href="#i-lock"/></svg></span>
+    <h1>Este contenido ya no está disponible</h1>
+    <p class="lead">Terminó el periodo de publicación del evento o el operador lo desactivó. Los videos se eliminan automáticamente para proteger la privacidad de los invitados.</p>
+    <p>Si necesitas tu video, pide ayuda al operador de la cabina de tu evento.</p>
+  </div>
 </section>
 {% endblock %}
-

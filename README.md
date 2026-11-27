@@ -1,4 +1,4 @@
-# Cabina 360 SaaS
+# bingla360 (antes Cabina 360)
 
 SaaS para operadores de cabinas de video 360, diseñado para grabar sin conexión y sincronizar de forma recuperable.
 
@@ -17,11 +17,14 @@ Las fases 1 a 8 están implementadas; el recorrido funcional se validó con un t
 cp .env.example .env
 ```
 
-Cambie al menos `DJANGO_SECRET_KEY` y `POSTGRES_PASSWORD`. Para desarrollo local puede usar:
+Cambie al menos `DJANGO_SECRET_KEY`, `JWT_SIGNING_KEY` y `POSTGRES_PASSWORD` (el código no trae
+claves por defecto; producción no arranca sin ellas). Genere cada una con
+`python -c "import secrets; print(secrets.token_urlsafe(64))"`. Para desarrollo local puede usar:
 
 ```env
 DJANGO_SETTINGS_MODULE=config.settings.development
 DJANGO_DEBUG=true
+DJANGO_SECURE_SSL_REDIRECT=false
 CADDY_SITE_ADDRESS=:80
 PUBLIC_BASE_URL=http://localhost
 EVENT_BASE_URL=http://localhost/e
@@ -37,7 +40,7 @@ curl http://localhost/api/v1/health/
 La respuesta esperada es:
 
 ```json
-{"status":"ok","checks":{"database":true,"storage":true}}
+{"status":"ok","checks":{"database":true,"storage":true,"storage_capacity":true},"storage":{"healthy":true}}
 ```
 
 Crear un administrador:
@@ -46,7 +49,7 @@ Crear un administrador:
 docker compose exec backend python manage.py createsuperuser
 ```
 
-En `/admin/` cree, en este orden:
+En `/admin/` (configurable con `DJANGO_ADMIN_URL`) cree, en este orden:
 
 1. Un usuario operador.
 2. Un operador y una membresía con rol `OWNER`.
@@ -61,7 +64,8 @@ Para probar la app en desarrollo, cree una cuenta demo después de iniciar los c
 docker compose exec backend python manage.py seed_demo
 ```
 
-Use `demo@cabina360.local` y `Cabina360Demo!` en la pantalla de acceso. El comando se puede ejecutar varias veces y renueva la suscripción de prueba por 30 días.
+Use `demo@cabina360.local` y la contraseña que imprime el comando (puede fijarla con
+`--password` o con la variable `DEMO_PASSWORD`; ya no hay contraseña escrita en el código). El comando se puede ejecutar varias veces y renueva la suscripción de prueba por 30 días.
 
 La migración de eventos crea los tipos iniciales: boda, XV años, cumpleaños, graduación, evento empresarial, fiesta y otro. Pueden editarse o desactivarse desde Django Admin. La API privada de eventos está en `/api/v1/events/`; las páginas públicas usan `/e/{token}/` y `/v/{token}/`.
 
@@ -75,7 +79,10 @@ docker compose run --rm \
   backend python manage.py test
 ```
 
-La app Android requiere JDK 17 y Android SDK 37. Desde `android/`:
+La app Android requiere JDK 17 y Android SDK 37. Para el botón "Continuar con Google" defina
+`cabina360GoogleWebClientId=<client-id>.apps.googleusercontent.com` en `~/.gradle/gradle.properties`
+(o la variable `CABINA360_GOOGLE_WEB_CLIENT_ID`); si falta, el botón se oculta. Los builds
+release exigen `-Pcabina360ApiBaseUrl=https://…`. Desde `android/`:
 
 ```bash
 ./gradlew testDebugUnitTest assembleDebug

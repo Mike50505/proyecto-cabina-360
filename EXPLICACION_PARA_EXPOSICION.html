@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#000000">
+  <title>Cabina 360 — guía para explicar el proyecto</title>
+  <style>
+    :root{color-scheme:dark;--bg:#000;--panel:#09090b;--panel2:#111114;--line:#27272a;--muted:#a1a1aa;--text:#fafafa;--white:#fff;--green:#4ade80;--blue:#60a5fa;--amber:#fbbf24;--red:#f87171;--radius:18px}
+    *{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:radial-gradient(ellipse at 50% -25%,#24242a 0,transparent 48%),var(--bg);color:var(--text);font:15px/1.65 ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;letter-spacing:-.01em}
+    a{color:#d4d4d8;text-decoration:none}a:hover{color:#fff}.wrap{width:min(1080px,calc(100% - 40px));margin:auto}.top{position:sticky;top:0;z-index:5;border-bottom:1px solid #ffffff12;background:#000b;backdrop-filter:blur(16px)}.nav{height:62px;display:flex;align-items:center;justify-content:space-between}.brand{font-weight:650;letter-spacing:-.04em}.brand b{color:#777}.nav span{color:var(--muted);font-size:13px}
+    .hero{padding:84px 0 58px;text-align:center}.eyebrow{display:inline-flex;gap:8px;align-items:center;border:1px solid var(--line);border-radius:99px;padding:5px 12px;color:#d4d4d8;font-size:12px}.dot{width:7px;height:7px;border-radius:50%;background:var(--green);box-shadow:0 0 14px #4ade80}.hero h1{font-size:clamp(38px,7vw,68px);line-height:1.02;letter-spacing:-.065em;margin:24px auto 18px;max-width:850px}.hero p{max-width:650px;margin:0 auto;color:var(--muted);font-size:17px}.hero p strong{color:#eee;font-weight:550}.actions{margin-top:26px;display:flex;justify-content:center;gap:10px;flex-wrap:wrap}.button{display:inline-flex;align-items:center;gap:8px;background:#fff;color:#000;padding:9px 15px;border-radius:9px;font-weight:600;font-size:13px}.button.secondary{background:#111;color:#eee;border:1px solid var(--line)}
+    .grid{display:grid;gap:14px}.grid.two{grid-template-columns:repeat(2,minmax(0,1fr))}.grid.three{grid-template-columns:repeat(3,minmax(0,1fr))}.card{background:linear-gradient(145deg,#101013,#080809);border:1px solid var(--line);border-radius:var(--radius);padding:22px}.card h3{margin:6px 0 8px;font-size:17px;letter-spacing:-.035em}.card p{margin:0;color:var(--muted)}.icon{display:grid;place-items:center;width:34px;height:34px;border:1px solid #333;border-radius:10px;color:#eee;font-size:15px}.section{padding:42px 0}.section-head{display:flex;align-items:end;justify-content:space-between;gap:20px;margin:0 0 18px}.section-head h2{font-size:28px;letter-spacing:-.05em;margin:0}.section-head p{margin:0;color:var(--muted);max-width:500px}.label{font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:#71717a;font-weight:700}.callout{border:1px solid #3f3f46;background:#0c0c0e;border-radius:14px;padding:16px 18px;color:#d4d4d8}.callout strong{color:#fff}.callout.green{border-color:#14532d;background:#07130b}.callout.amber{border-color:#713f12;background:#171006}.callout.blue{border-color:#1e3a5f;background:#080f19}.pill{display:inline-block;border:1px solid var(--line);border-radius:99px;padding:2px 9px;font-size:11px;color:#d4d4d8;margin:3px 3px 0 0}
+    .flow{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}.step{position:relative;min-height:156px;padding:17px;background:var(--panel);border:1px solid var(--line);border-radius:14px}.step:not(:last-child):after{content:"→";position:absolute;right:-14px;top:48%;z-index:1;color:#71717a;background:#000;padding:0 3px}.num{font-size:11px;color:#71717a}.step h3{font-size:14px;margin:8px 0 5px}.step p{font-size:12px;color:var(--muted);margin:0}.code{overflow:auto;background:#050506;border:1px solid var(--line);border-radius:13px;padding:16px;color:#d4d4d8;font:12px/1.8 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre}.code .c{color:#71717a}.code .k{color:#c084fc}.code .s{color:#86efac}.tree{color:#d4d4d8;font:13px/1.85 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre;overflow:auto}.tag{font-size:11px;border-radius:6px;padding:3px 7px;background:#171719;color:#d4d4d8}.table-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:14px}table{width:100%;border-collapse:collapse;min-width:600px}th,td{text-align:left;padding:12px 14px;border-bottom:1px solid var(--line);vertical-align:top}th{font-size:12px;color:#a1a1aa;background:#0c0c0e}td{font-size:13px;color:#d4d4d8}tr:last-child td{border-bottom:0}.status{font-weight:650}.yes{color:var(--green)}.partial{color:var(--amber)}.no{color:var(--red)}.quote{font-size:19px;line-height:1.6;color:#eee;border-left:2px solid #52525b;padding-left:18px}.footer{border-top:1px solid var(--line);padding:26px 0 42px;color:#71717a;font-size:12px}
+    @media(max-width:760px){.grid.two,.grid.three{grid-template-columns:1fr}.flow{grid-template-columns:1fr}.step{min-height:0}.step:not(:last-child):after{content:"↓";right:50%;top:auto;bottom:-18px}.hero{padding:60px 0 38px}.section{padding:30px 0}.section-head{display:block}.section-head p{margin-top:6px}.nav span{display:none}}
+    @media print{body{background:#fff;color:#111}.top{position:static;background:#fff;border-color:#ddd}.brand,.nav span,.hero p,.section-head p,.card p,td,.footer{color:#444}.card,.step,.callout,.table-wrap,.code{background:#fff;color:#111;border-color:#ccc;break-inside:avoid}.code,.tree{color:#222}.section{padding:22px 0}.hero{padding:35px 0}.hero h1{font-size:42px}.actions{display:none}.dot{box-shadow:none}}
+  </style>
+</head>
+<body>
+  <header class="top"><div class="wrap nav"><div class="brand">CABINA<span style="color:#777">/</span>360 <b>· guía del proyecto</b></div><span>Documento para exposición · versión basada en el código actual</span></div></header>
+  <main class="wrap">
+    <section class="hero">
+      <div class="eyebrow"><i class="dot"></i> Android + Backend + entrega web</div>
+      <h1>Una cabina. Un flujo completo para cada evento.</h1>
+      <p>Esta guía explica <strong>qué hace la app, cómo se conectan sus piezas y dónde interviene el “machine learning”</strong>. La precisión importante: la versión actual usa reglas y sensores; no contiene un modelo de aprendizaje automático.</p>
+      <div class="actions"><a class="button" href="#explicacion">Empezar recorrido <span>↓</span></a><button class="button secondary" onclick="window.print()">Guardar como PDF</button></div>
+    </section>
+
+    <section class="section" id="explicacion">
+      <div class="section-head"><div><div class="label">01 / En una frase</div><h2>¿Qué problema resuelve?</h2></div></div>
+      <div class="callout"><strong>Cabina 360</strong> permite al operador preparar eventos, grabar videos desde Android, aplicar una personalización, guardarlos en el teléfono aunque no haya internet y subirlos después para que los invitados los vean o descarguen mediante un enlace, QR o etiqueta NFC.</div>
+    </section>
+
+    <section class="section">
+      <div class="section-head"><div><div class="label">02 / Arquitectura</div><h2>Las piezas principales</h2></div><p>La app móvil captura y coordina. El servidor valida, organiza y publica.</p></div>
+      <div class="grid three">
+        <article class="card"><div class="icon">01</div><h3>App Android</h3><p>Interfaz en Kotlin y Jetpack Compose. CameraX graba; Room guarda datos y estados; archivos privados conservan videos; WorkManager retoma trabajos pendientes.</p></article>
+        <article class="card"><div class="icon">02</div><h3>API y servidor</h3><p>Django REST Framework autentica operadores, gestiona eventos, permisos, suscripciones, sesiones de carga y estados de cada video.</p></article>
+        <article class="card"><div class="icon">03</div><h3>Datos y medios</h3><p>PostgreSQL guarda información; Redis y Celery ejecutan tareas en segundo plano; el almacenamiento conserva videos y miniaturas. Las páginas web sirven la galería pública.</p></article>
+      </div>
+      <div class="grid two" style="margin-top:14px">
+        <article class="card"><div class="label">Vista simplificada</div><div class="tree">INVITADO
+  └─ navegador → galería / reproducción
+                    ↑ QR · link · NFC
+OPERADOR
+  └─ Android (Compose)
+       ├─ UI → ViewModel → Repositorio
+       ├─ CameraX → video local → Room
+       └─ WorkManager → API Django/DRF
+                              ├─ PostgreSQL
+                              ├─ Redis / Celery
+                              └─ almacenamiento de medios</div></article>
+        <article class="card"><div class="label">¿Por qué se divide así?</div><h3>Para que grabar no dependa de internet</h3><p>El archivo y su estado se guardan localmente primero. La sincronización es un trabajo separado: si se pierde la conexión, las partes faltantes pueden enviarse después. El backend mantiene la cuenta, los eventos y el acceso público.</p></article>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="section-head"><div><div class="label">03 / Recorrido del código</div><h2>De tocar “Grabar” a compartir</h2></div><p>Este flujo es útil para explicarlo de principio a fin.</p></div>
+      <div class="flow">
+        <article class="step"><div class="num">PASO 01</div><h3>Preparar evento</h3><p>El operador crea un evento y define duración, cámara, diseño, audio y efectos.</p></article>
+        <article class="step"><div class="num">PASO 02</div><h3>Iniciar captura</h3><p>CameraX muestra la vista previa. Se inicia con el botón o, si está activado, al detectar movimiento.</p></article>
+        <article class="step"><div class="num">PASO 03</div><h3>Guardar primero</h3><p>El video se escribe en almacenamiento privado; Room registra el estado y permite recuperarlo.</p></article>
+        <article class="step"><div class="num">PASO 04</div><h3>Procesar y subir</h3><p>Media3 aplica ajustes locales; WorkManager sube por partes y reintenta cuando vuelve la red.</p></article>
+        <article class="step"><div class="num">PASO 05</div><h3>Entregar al invitado</h3><p>El backend verifica el archivo y prepara su galería. Se comparte el enlace, QR o se escribe en NFC.</p></article>
+      </div>
+      <div class="grid two" style="margin-top:14px">
+        <article class="card"><div class="label">Ejemplo de responsabilidades</div><div class="code"><span class="c">// UI: recibe la acción del operador</span>
+CameraScreen → viewModel.begin { pending -> ... }
+
+<span class="c">// Repositorio: valida espacio y prepara archivo</span>
+CaptureRepository.prepare(eventId)
+
+<span class="c">// Cámara: escribe el MP4 en el archivo temporal</span>
+CameraX → *.recording.mp4
+
+<span class="c">// Después: archivo final + registro local</span>
+*.recording.mp4 → *_original.mp4 → Room</div></article>
+        <article class="card"><div class="label">Qué aporta cada capa</div><p><span class="pill">Pantalla</span> muestra estado y recoge acciones.</p><p style="margin-top:8px"><span class="pill">ViewModel</span> coordina el flujo y expone estado observable.</p><p style="margin-top:8px"><span class="pill">Repositorio</span> aplica reglas y combina datos local/remoto.</p><p style="margin-top:8px"><span class="pill">Room / API</span> persiste localmente o sincroniza con el servidor.</p></article>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="section-head"><div><div class="label">04 / Machine learning</div><h2>¿La app utiliza ML?</h2></div></div>
+      <div class="callout amber"><strong>Respuesta honesta para el profesor: todavía no.</strong> En el código actual no se encontró TensorFlow Lite, ML Kit, MediaPipe ni un modelo entrenado. El inicio automático por movimiento es una regla fija sobre datos del sensor, no inteligencia artificial.</div>
+      <div class="grid two" style="margin-top:14px">
+        <article class="card"><div class="label">Lo que sí ocurre</div><h3>Detección por umbral</h3><p>Android lee giroscopio (preferido) o acelerómetro. Calcula la magnitud del movimiento; si supera un valor programado durante unos 350 ms, avisa a la pantalla para comenzar la cuenta regresiva y grabar.</p><div class="code" style="margin-top:14px"><span class="c">// Idea simplificada del detector real</span>
+movimiento = magnitud(datosDelSensor)
+si movimiento &gt; umbral
+  durante 350 ms:
+    emitir “movimiento detectado”</div></article>
+        <article class="card"><div class="label">Diferencia clave</div><h3>Reglas vs. aprendizaje</h3><p>Una regla compara los datos con límites elegidos por una persona. Un modelo ML se entrena con ejemplos para aprender patrones y luego hacer predicciones sobre datos nuevos. Esta app usa la primera opción: es más sencilla, rápida y no necesita entrenamiento.</p><div class="callout blue" style="margin-top:14px"><strong>También son reglas y procesamiento multimedia:</strong> cámara lenta, velocidad por segmentos, audio, logos, marcos y composición. No son modelos de IA.</div></article>
+      </div>
+      <div class="callout green" style="margin-top:14px"><strong>Si preguntan cómo podría añadirse ML:</strong> primero habría que definir una tarea concreta (por ejemplo, distinguir el giro de la plataforma de un golpe), recopilar ejemplos representativos y etiquetarlos, entrenar y medir un modelo, convertirlo para Android, y probar falsos disparos, batería y variedad de teléfonos. No conviene prometerlo como función existente.</div>
+    </section>
+
+    <section class="section">
+      <div class="section-head"><div><div class="label">05 / Funcionalidades</div><h2>Qué tiene y dónde están sus límites</h2></div></div>
+      <div class="table-wrap"><table><thead><tr><th>Área</th><th>Función</th><th>Cómo explicarla</th><th>Estado</th></tr></thead><tbody>
+        <tr><td>Operación</td><td>Cuenta, eventos, ajustes y presets</td><td>El operador inicia sesión y prepara configuraciones para reutilizar.</td><td class="status yes">Implementado</td></tr>
+        <tr><td>Captura</td><td>Video 360</td><td>CameraX controla la captura de video. La opción Photo Booth aparece como próxima función y aún no debe presentarse como implementada.</td><td class="status yes">Video 360 implementado</td></tr>
+        <tr><td>Automatización</td><td>Inicio por movimiento</td><td>Usa sensores y umbrales de movimiento; requiere un teléfono con sensor compatible y calibración en la cabina.</td><td class="status partial">Reglas, no ML</td></tr>
+        <tr><td>Personalización</td><td>Velocidad, reversa/boomerang, audio y elementos visuales</td><td>Transformaciones multimedia configuradas por el evento; parte local y efectos temporales en servidor.</td><td class="status yes">Implementado*</td></tr>
+        <tr><td>Sincronización</td><td>Modo offline, cargas reanudables y reintentos</td><td>El video permanece en el teléfono; al reconectar se completan las partes que faltan.</td><td class="status yes">Implementado</td></tr>
+        <tr><td>Entrega</td><td>QR, enlace, galería web y NFC</td><td>El QR y el link abren la galería. NFC escribe el enlace en una etiqueta NDEF regrabable desde un móvil compatible.</td><td class="status yes">Implementado con requisitos</td></tr>
+        <tr><td>Exhibición</td><td>Pantalla kiosco en otro Android</td><td>Abre el evento en una segunda app/dispositivo con cuenta e internet; muestra QR y estado de videos.</td><td class="status partial">Funciona con limitaciones</td></tr>
+        <tr><td>Machine learning</td><td>Clasificación o predicción con modelo aprendido</td><td>No hay modelo ni inferencia ML en la versión actual.</td><td class="status no">No implementado</td></tr>
+      </tbody></table></div>
+      <p style="color:#71717a;font-size:12px;margin-top:10px">*Las opciones visibles dependen del dispositivo y de la configuración. La experiencia debe probarse en el teléfono y versión de Android objetivo.</p>
+    </section>
+
+    <section class="section">
+      <div class="section-head"><div><div class="label">06 / Alcance y viabilidad</div><h2>¿Qué tan viable es?</h2></div><p>Una evaluación sencilla, sin venderlo como algo que todavía no es.</p></div>
+      <div class="grid three">
+        <article class="card"><div class="icon" style="color:var(--green)">✓</div><h3>Viable como producto base</h3><p>Ya integra captura, persistencia local, backend, sincronización, procesamiento, galería y enlaces. La separación por estados permite recuperarse de varios fallos de red.</p></article>
+        <article class="card"><div class="icon" style="color:var(--amber)">!</div><h3>Depende del entorno</h3><p>Requiere Android y una cámara/sensores adecuados. Las cargas y el kiosco dependen de internet; NFC requiere NFC activo y etiqueta escribible. Video consume espacio y batería.</p></article>
+        <article class="card"><div class="icon" style="color:var(--blue)">↗</div><h3>Validación pendiente para escalar</h3><p>Conviene medir en eventos largos: tasa de fallos, tiempos de procesamiento/carga, recuperación al llenar almacenamiento, compatibilidad entre modelos y costos de hosting.</p></article>
+      </div>
+      <div class="grid two" style="margin-top:14px">
+        <div class="callout"><strong>Alcance actual:</strong> aplicación para operadores Android con backend web, almacenamiento, administración de eventos, captura y entrega digital. No es una app universal para iPhone: la app operativa es Android; invitados usan un navegador para abrir el enlace.</div>
+        <div class="callout amber"><strong>Limitación del kiosco:</strong> el modo inmersivo y anclado ayuda a mantener la pantalla abierta. El bloqueo estricto administrado (modo dedicado) requiere configurar el dispositivo como equipo administrado; en un Android personal el sistema permite salir del anclaje.</div>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="section-head"><div><div class="label">07 / Guion breve</div><h2>Una forma simple de presentarla</h2></div></div>
+      <div class="card"><p class="quote">“Cabina 360 es una app Android para operar una cabina de eventos. El operador configura un evento y graba con la cámara del teléfono. La app guarda el video localmente para no perderlo si se va internet; después lo procesa y sincroniza con un servidor. El invitado recibe un QR, enlace o etiqueta NFC para abrir la galería. La función de inicio por movimiento usa sensores y reglas de umbral; por ahora el proyecto no utiliza machine learning. Su viabilidad depende de probar compatibilidad, conectividad, almacenamiento y desempeño en los teléfonos que se usarán en eventos reales.”</p></div>
+    </section>
+
+    <section class="section">
+      <div class="section-head"><div><div class="label">08 / Mapa de archivos</div><h2>¿Dónde vive el código?</h2></div></div>
+      <div class="grid two">
+        <article class="card"><div class="tree">android/app/src/main/java/.../
+├── ui/                 Pantallas y estado visual
+│   ├── AppUi.kt        Login y navegación
+│   ├── CaptureUi.kt    Evento, cámara y controles
+│   ├── KioskUi.kt      Vista para pantalla secundaria
+│   └── QrUi.kt         QR y escritura NFC
+├── data/
+│   ├── capture/        Guardado de grabación
+│   ├── local/          Room: datos locales
+│   ├── remote/         API y modelos de red
+│   ├── sync/           Procesamiento y cargas
+│   ├── motion/         Umbral de sensores
+│   └── video/          Efectos de audio/video</div></article>
+        <article class="card"><div class="tree">backend/
+├── apps/accounts/     Usuarios e inicio de sesión
+├── apps/operators/    Operadores y permisos
+├── apps/subscriptions/Planes y límites
+├── apps/events/       Eventos y tokens/galería
+├── apps/uploads/      Sesiones y fragmentos
+├── apps/videos/       Estado y procesamiento
+├── apps/storage/      Archivos y proveedor local
+└── templates/public_gallery/ Páginas web para invitados</div></article>
+      </div>
+    </section>
+    <footer class="footer">Preparado desde la estructura y los flujos del repositorio. Puede abrirse directamente en el navegador e imprimirse o guardarse como PDF. La sección de ML describe el estado del código inspeccionado; no atribuye funciones futuras como existentes.</footer>
+  </main>
+</body>
+</html>

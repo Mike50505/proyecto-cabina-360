@@ -1,5 +1,3 @@
-@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
-
 package com.cabina360.operator.ui
 
 import android.net.Uri
@@ -9,41 +7,48 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.RepeatOne
-import androidx.compose.material.icons.filled.Repeat
+import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.VolumeOff
 import androidx.compose.material.icons.filled.VolumeUp
-import androidx.compose.material3.Button
-import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -61,41 +66,61 @@ import com.cabina360.operator.data.video.VideoProcessingPlan
 import java.io.File
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 
+/** De dónde sale la versión final (con efectos y música) de un video, si ya existe. */
+enum class FinalPreviewSource { LOCAL, REMOTE, NONE }
+
+/**
+ * Todos los efectos se aplican en el teléfono; solo los videos de versiones anteriores (o de un
+ * teléfono cuyo codificador no permitió hacer la reversa) esperan al servidor para Reversa,
+ * Boomerang o Ritmo 360. Se prefiere el archivo local: arranca al instante y no gasta datos.
+ */
+internal fun LocalVideo.finalPreviewSource(fileExists: (String) -> Boolean = { File(it).isFile }): FinalPreviewSource {
+    val plan = VideoProcessingPlan.fromJson(processingConfigJson)
+    val waitsForServer = !plan.temporalRendered && plan.mode in setOf(
+        VideoEffectMode.REVERSE,
+        VideoEffectMode.BOOMERANG,
+        VideoEffectMode.NORMAL_SLOW_REVERSE,
+    )
+    return when {
+        processingState == "COMPLETED" && !waitsForServer && listOfNotNull(finalPath, localPath).any(fileExists) ->
+            FinalPreviewSource.LOCAL
+        status == "READY" && publicUrl != null -> FinalPreviewSource.REMOTE
+        else -> FinalPreviewSource.NONE
+    }
+}
+
+private fun LocalVideo.finalPreviewUri(): Uri? = when (finalPreviewSource()) {
+    FinalPreviewSource.LOCAL -> listOfNotNull(finalPath, localPath).firstOrNull { File(it).isFile }?.let { Uri.fromFile(File(it)) }
+    FinalPreviewSource.REMOTE -> publicUrl?.let { Uri.parse("${it.trimEnd('/')}/stream/") }
+    FinalPreviewSource.NONE -> null
+}
+
+/** Qué reproducir: la toma cruda si es de las que aún no se procesan; si no, el resultado final. */
+private fun LocalVideo.playbackUri(): Uri? =
+    if (processingState == "AWAITING_APPROVAL") {
+        listOfNotNull(originalPath, localPath).firstOrNull { File(it).isFile }?.let { Uri.fromFile(File(it)) }
+    } else {
+        finalPreviewUri()
+    }
+
+private val configJson = Json { ignoreUnknownKeys = true }
+
+internal fun LocalVideo.isLandscape(): Boolean = runCatching {
+    configJson.parseToJsonElement(processingConfigJson).jsonObject["orientation"]?.jsonPrimitive?.content == "LANDSCAPE"
+}.getOrDefault(false)
+
+/**
+ * Reproductor dentro de la pantalla (no a pantalla completa): marco redondeado, se repite solo,
+ * se pausa al tocarlo y tiene barra de avance y botón de sonido.
+ */
 @Composable
-fun FullscreenVideoPlayer(
-    video: LocalVideo,
-    onDismiss: () -> Unit,
-    onDelete: (() -> Unit)? = null,
-    onAccept: (() -> Unit)? = null,
-    onRetake: (() -> Unit)? = null,
-    working: Boolean = false,
-    error: String? = null,
-) {
+fun InlineVideoPlayer(source: Uri?, modifier: Modifier = Modifier, emptyMessage: String? = null) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    val reviewing = video.processingState == "AWAITING_APPROVAL"
-    val temporalEffect = remember(video.processingConfigJson) {
-        VideoProcessingPlan.fromJson(video.processingConfigJson).mode in setOf(
-            VideoEffectMode.REVERSE,
-            VideoEffectMode.BOOMERANG,
-            VideoEffectMode.NORMAL_SLOW_REVERSE,
-        )
-    }
-    val source = remember(video.localPath, video.finalPath, video.originalPath, video.publicUrl, video.status, video.processingState) {
-        when {
-            video.status == "READY" && video.publicUrl != null ->
-                Uri.parse("${video.publicUrl.trimEnd('/')}/stream/")
-            reviewing -> listOfNotNull(video.originalPath, video.localPath)
-                .firstOrNull { File(it).isFile }
-                ?.let { Uri.fromFile(File(it)) }
-            video.processingState == "COMPLETED" && !temporalEffect ->
-                listOfNotNull(video.finalPath, video.localPath)
-                    .firstOrNull { File(it).isFile }
-                    ?.let { Uri.fromFile(File(it)) }
-            else -> null
-        }
-    }
     val player = remember(source) {
         ExoPlayer.Builder(context).build().apply {
             repeatMode = Player.REPEAT_MODE_ONE
@@ -108,17 +133,12 @@ fun FullscreenVideoPlayer(
     }
     var playing by remember(player) { mutableStateOf(true) }
     var muted by remember(player) { mutableStateOf(false) }
-    var looping by remember(player) { mutableStateOf(true) }
-    var position by remember(player) { mutableLongStateOf(0L) }
-    var duration by remember(player) { mutableLongStateOf(video.durationMs.coerceAtLeast(1L)) }
-
+    var progress by remember(player) { mutableFloatStateOf(0f) }
     DisposableEffect(player, lifecycleOwner) {
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying }
         }
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP) player.pause()
-        }
+        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_STOP) player.pause() }
         player.addListener(listener)
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
@@ -129,118 +149,208 @@ fun FullscreenVideoPlayer(
     }
     LaunchedEffect(player) {
         while (isActive) {
-            position = player.currentPosition.coerceAtLeast(0L)
-            if (player.duration > 0) duration = player.duration
-            delay(250)
+            val duration = player.duration
+            progress = if (duration > 0) (player.currentPosition.toFloat() / duration).coerceIn(0f, 1f) else 0f
+            delay(100)
         }
     }
-
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
-    ) {
-        Box(Modifier.fillMaxSize().background(Color.Black)) {
-            if (source == null) {
-                Text(
-                    if (video.processingState in setOf("PENDING", "PROCESSING", "COMPLETED")) {
-                        tr("El resultado final todavía se está preparando.", "The final result is still being prepared.")
-                    } else {
-                        tr("El archivo de video ya no está disponible.", "The video file is no longer available.")
-                    },
+    Box(modifier.clip(RoundedCornerShape(24.dp)).background(Color.Black)) {
+        if (source == null) {
+            Text(
+                emptyMessage ?: tr("El video no está disponible.", "The video is not available."),
+                color = Color.White,
+                style = MaterialTheme.typography.bodyLarge,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.align(Alignment.Center).padding(24.dp),
+            )
+            return@Box
+        }
+        androidx.compose.ui.viewinterop.AndroidView(
+            factory = { viewContext ->
+                (LayoutInflater.from(viewContext).inflate(R.layout.video_player, null, false) as PlayerView).apply {
+                    this.player = player
+                }
+            },
+            update = { it.player = player },
+            modifier = Modifier.fillMaxSize(),
+        )
+        Box(
+            Modifier
+                .fillMaxSize()
+                .pressable(onClickLabel = if (playing) tr("Pausar", "Pause") else tr("Reproducir", "Play")) {
+                    if (player.isPlaying) player.pause() else player.play()
+                },
+        )
+        if (!playing) {
+            Box(
+                Modifier.align(Alignment.Center).size(68.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.45f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Default.PlayArrow, null, tint = Color.White, modifier = Modifier.size(38.dp))
+            }
+        }
+        Column(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.55f))))
+                .padding(start = 14.dp, end = 6.dp, top = 18.dp, bottom = 6.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                LinearProgressIndicator(
+                    progress = { progress },
+                    modifier = Modifier.weight(1f).height(3.dp).clip(CircleShape),
                     color = Color.White,
-                    modifier = Modifier.align(Alignment.Center).padding(28.dp),
+                    trackColor = Color.White.copy(alpha = 0.3f),
+                    drawStopIndicator = {},
                 )
-            } else {
-                androidx.compose.ui.viewinterop.AndroidView(
-                    factory = { viewContext ->
-                        (LayoutInflater.from(viewContext).inflate(R.layout.video_player, null, false) as PlayerView).apply {
-                            this.player = player
-                        }
-                    },
-                    update = { it.player = player },
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
-
-            Row(
-                Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconButton(onDismiss) { Icon(Icons.Default.Close, tr("Cerrar", "Close"), tint = Color.White) }
-                Text(video.captureLabelForPlayer(), color = Color.White, style = MaterialTheme.typography.titleMedium)
-                if (onDelete != null) {
-                    IconButton(onDelete) { Icon(Icons.Default.DeleteOutline, tr("Eliminar", "Delete"), tint = Color.White) }
-                } else Box(Modifier.size(48.dp))
-            }
-
-            if (source != null) {
-                FilledIconButton(
-                    onClick = { if (player.isPlaying) player.pause() else player.play() },
-                    modifier = Modifier.align(Alignment.Center).size(64.dp),
+                OverlayIconButton(
+                    icon = if (muted) Icons.Default.VolumeOff else Icons.Default.VolumeUp,
+                    description = if (muted) tr("Activar sonido", "Unmute") else tr("Silenciar", "Mute"),
+                    background = Color.Transparent,
                 ) {
-                    Icon(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, null, Modifier.size(34.dp))
-                }
-            }
-
-            Column(
-                Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color.Black.copy(alpha = 0.68f))
-                    .navigationBarsPadding().padding(horizontal = 18.dp, vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Slider(
-                    value = position.coerceAtMost(duration).toFloat(),
-                    onValueChange = { position = it.toLong() },
-                    onValueChangeFinished = { player.seekTo(position) },
-                    valueRange = 0f..duration.coerceAtLeast(1L).toFloat(),
-                    enabled = source != null,
-                )
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("${formatTime(position)} / ${formatTime(duration)}", color = Color.White, modifier = Modifier.weight(1f))
-                    IconButton({
-                        muted = !muted
-                        player.volume = if (muted) 0f else 1f
-                    }) {
-                        Icon(if (muted) Icons.Default.VolumeOff else Icons.Default.VolumeUp, null, tint = Color.White)
-                    }
-                    IconButton({
-                        looping = !looping
-                        player.repeatMode = if (looping) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
-                    }) {
-                        Icon(
-                            if (looping) Icons.Default.RepeatOne else Icons.Default.Repeat,
-                            if (looping) tr("Desactivar repetición", "Disable loop") else tr("Activar repetición", "Enable loop"),
-                            tint = if (looping) MaterialTheme.colorScheme.primary else Color.White,
-                        )
-                    }
-                }
-                if (onAccept != null && onRetake != null) {
-                    Text(
-                        tr("Vista previa de la captura antes de aplicar efectos y enviarla.", "Capture preview before effects are applied and delivered."),
-                        color = Color.White.copy(alpha = 0.72f),
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                    error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        OutlinedButton(onRetake, enabled = !working, modifier = Modifier.weight(1f)) {
-                            Text(tr("Repetir", "Retake"))
-                        }
-                        Button(onAccept, enabled = !working, modifier = Modifier.weight(1f)) {
-                            Text(if (working) tr("Guardando…", "Saving…") else tr("Aceptar", "Accept"))
-                        }
-                    }
+                    muted = !muted
+                    player.volume = if (muted) 0f else 1f
                 }
             }
         }
     }
 }
 
+/** Botón redondo para usar encima de video o cámara. */
 @Composable
-private fun LocalVideo.captureLabelForPlayer(): String =
-    if (processingState == "AWAITING_APPROVAL") tr("Vista previa", "Preview")
-    else tr("Resultado final", "Final result")
+fun OverlayIconButton(
+    icon: ImageVector,
+    description: String,
+    background: Color = Color(0xFF2C2C2E).copy(alpha = 0.78f),
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
+    Box(
+        Modifier
+            .size(44.dp)
+            .clip(CircleShape)
+            .background(background)
+            .pressable(enabled = enabled, onClick = onClick)
+            .semantics { contentDescription = description },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, null, tint = Color.White.copy(alpha = if (enabled) 1f else 0.4f), modifier = Modifier.size(22.dp))
+    }
+}
 
-private fun formatTime(milliseconds: Long): String {
-    val totalSeconds = (milliseconds.coerceAtLeast(0L) / 1_000L)
-    return "%d:%02d".format(totalSeconds / 60, totalSeconds % 60)
+/**
+ * Video con sus acciones, sin pantalla completa: arriba los botones (Repetir/Aceptar o Cerrar/Eliminar)
+ * y debajo el video enmarcado. Se usa dentro de la cámara y dentro de [VideoPlayerDialog].
+ */
+@Composable
+fun VideoStage(
+    video: LocalVideo,
+    modifier: Modifier = Modifier,
+    onClose: (() -> Unit)? = null,
+    onDelete: (() -> Unit)? = null,
+    onAccept: (() -> Unit)? = null,
+    onRetake: (() -> Unit)? = null,
+    working: Boolean = false,
+    error: String? = null,
+    footnote: String? = null,
+) {
+    val decision = onAccept != null && onRetake != null
+    val raw = video.processingState == "AWAITING_APPROVAL"
+    // La clave es la fuente elegida (no cada cambio de estado): que el video termine de subirse
+    // no reinicia la reproducción.
+    val source = remember(video.processingState, video.finalPath, video.originalPath, video.localPath, video.status, video.processingConfigJson) {
+        video.playbackUri()
+    }
+    val title = if (raw) tr("Vista previa sin efectos", "Preview without effects") else tr("Resultado final", "Final result")
+    Column(
+        modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        if (decision) {
+            Text(title, color = Color.White, style = MaterialTheme.typography.titleLarge)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                SecondaryButton(
+                    text = tr("Repetir", "Retake"),
+                    onClick = { onRetake?.invoke() },
+                    enabled = !working,
+                    icon = Icons.Default.Replay,
+                    tint = Color.White,
+                    modifier = Modifier.weight(1f),
+                )
+                PrimaryButton(
+                    text = if (working) tr("Un momento…", "One moment…") else tr("Aceptar", "Accept"),
+                    onClick = { onAccept?.invoke() },
+                    enabled = !working,
+                    icon = Icons.Default.Check,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            error?.let { Text(it, color = Color(0xFFFF8A80), style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center) }
+        } else {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                if (onClose != null) OverlayIconButton(Icons.Default.Close, tr("Cerrar", "Close"), onClick = onClose) else Spacer(Modifier.size(44.dp))
+                Text(
+                    title,
+                    color = Color.White,
+                    style = MaterialTheme.typography.titleLarge,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                if (onDelete != null) OverlayIconButton(Icons.Default.DeleteOutline, tr("Eliminar", "Delete"), onClick = onDelete) else Spacer(Modifier.size(44.dp))
+            }
+        }
+        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+            InlineVideoPlayer(
+                source = source,
+                emptyMessage = if (video.processingState in setOf("PENDING", "PROCESSING")) {
+                    tr("El resultado final todavía se está preparando.", "The final result is still being prepared.")
+                } else {
+                    null
+                },
+                // Sin fillMax*: así toma el mayor tamaño que cabe con margen, sin salirse a los bordes.
+                modifier = if (video.isLandscape()) {
+                    Modifier.aspectRatio(16f / 9f)
+                } else {
+                    Modifier.aspectRatio(9f / 16f, matchHeightConstraintsFirst = true)
+                },
+            )
+        }
+        val note = footnote ?: if (raw && decision) tr("Toma sin efectos: al aceptarla se aplican efectos y música.", "Take without effects: accepting applies effects and music.") else null
+        note?.let {
+            Text(it, color = Color.White.copy(alpha = 0.75f), style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
+        }
+    }
+}
+
+/** Ver un video de la lista: se muestra enmarcado sobre un fondo oscuro, no a pantalla completa. */
+@Composable
+fun VideoPlayerDialog(
+    video: LocalVideo,
+    onDismiss: () -> Unit,
+    onDelete: (() -> Unit)? = null,
+    onAccept: (() -> Unit)? = null,
+    onRetake: (() -> Unit)? = null,
+    working: Boolean = false,
+    error: String? = null,
+) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    ) {
+        Box(Modifier.fillMaxSize().background(Color.Black)) {
+            VideoStage(
+                video = video,
+                onClose = onDismiss,
+                onDelete = onDelete,
+                onAccept = onAccept,
+                onRetake = onRetake,
+                working = working,
+                error = error,
+            )
+        }
+    }
 }

@@ -12,6 +12,7 @@ import okhttp3.Request
 import okhttp3.Response
 import okhttp3.Route
 import okhttp3.logging.HttpLoggingInterceptor
+import retrofit2.HttpException
 import retrofit2.Retrofit
 import retrofit2.converter.kotlinx.serialization.asConverterFactory
 import okhttp3.MediaType.Companion.toMediaType
@@ -69,8 +70,10 @@ private class TokenAuthenticator(
         }
         val refreshed = runCatching {
             runBlocking { refreshApi.refresh(RefreshRequest(stored.refresh)) }
-        }.getOrElse {
-            tokenStore.clear()
+        }.getOrElse { error ->
+            // Antes cualquier falla (sin señal en el salón, 429, 5xx) borraba la sesión a
+            // mitad del evento. Solo un rechazo explícito del refresh invalida la sesión.
+            if (isSessionRejected(error)) tokenStore.clear()
             return null
         }
         val newTokens = SessionTokens(refreshed.access, refreshed.refresh ?: stored.refresh)
@@ -78,6 +81,9 @@ private class TokenAuthenticator(
         return response.request.newBuilder().header("Authorization", "Bearer ${newTokens.access}").build()
     }
 }
+
+internal fun isSessionRejected(error: Throwable): Boolean =
+    error is HttpException && error.code() in setOf(400, 401)
 
 private val Response.responseCount: Int
     get() = generateSequence(this) { it.priorResponse }.count()

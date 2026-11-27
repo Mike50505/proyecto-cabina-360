@@ -3,9 +3,10 @@
 ## Respaldo
 
 El respaldo contiene un dump PostgreSQL en formato custom, todos los medios y un
-archivo de checksums. Para evitar una fotografía inconsistente, el script detiene
-temporalmente backend y workers mientras PostgreSQL y el volumen de medios se copian.
-PostgreSQL y Redis permanecen activos. Redis no se respalda porque solo contiene
+archivo de checksums. Se hace en caliente, **sin detener el servicio** (los eventos
+suelen terminar de madrugada): `pg_dump` produce una foto consistente de la base y los
+medios finales nunca se reescriben, así que se copian después del volcado. Se excluyen
+las partes temporales de subidas en curso (`temporary/`) y los archivos `*.writing`. Redis no se respalda porque solo contiene
 colas, resultados transitorios y contadores de frecuencia.
 
 Desde la raíz del proyecto:
@@ -69,9 +70,28 @@ escribir una parte o componer el MP4, el backend comprueba que la operación no 
 el espacio libre por debajo del umbral. Si no hay capacidad responde `507`; Android
 lo considera temporal y reintenta con backoff.
 
-`GET /api/v1/health/` informa conectividad de base de datos, escritura y capacidad de
-almacenamiento. Responde `503` cuando se cruza el umbral, por lo que puede utilizarse
-en healthchecks y alertas.
+Hay dos comprobaciones de salud:
+
+- `GET /api/v1/health/live/` solo indica que el proceso responde. La usan Docker y Caddy:
+  si el disco se llena, el sitio (login, galería) sigue en pie aunque no acepte subidas.
+- `GET /api/v1/health/` informa base de datos, escritura y capacidad de almacenamiento
+  (sin cifras del disco; esas están en las métricas). Responde `503` cuando se cruza el
+  umbral: úsala para alertas, no para sacar el servicio de rotación.
+
+Ambas están exentas de la redirección a HTTPS para que los healthchecks internos por
+HTTP funcionen con `DJANGO_SECURE_SSL_REDIRECT=true`.
+
+## Eventos borrados con archivos anteriores a la corrección
+
+Antes de esta versión, borrar un evento no eliminaba sus archivos. Para revisarlos:
+
+```bash
+docker compose exec backend python manage.py purge_deleted_events          # solo lista
+docker compose exec backend python manage.py purge_deleted_events --apply  # irreversible
+```
+
+Con `--apply` los eventos pasan a `PENDING_DELETE` y la tarea de retención borra sus
+videos e imágenes en la siguiente ejecución (cada hora).
 
 ## Métricas operativas
 

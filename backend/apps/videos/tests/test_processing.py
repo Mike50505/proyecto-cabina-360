@@ -69,7 +69,9 @@ class VideoProcessingTaskTests(TestCase):
     def test_reverse_command_reencodes_muted_video(self):
         command = temporal_effect_command(Path("source.mp4"), Path("output.mp4"), "REVERSE")
 
-        self.assertIn("reverse,setpts=PTS-STARTPTS", command)
+        video_filter = command[command.index("-vf") + 1]
+        self.assertTrue(video_filter.endswith("reverse,setpts=PTS-STARTPTS"))
+        self.assertIn("min(1920,iw)", video_filter)
         self.assertIn("-an", command)
         self.assertIn("libx264", command)
 

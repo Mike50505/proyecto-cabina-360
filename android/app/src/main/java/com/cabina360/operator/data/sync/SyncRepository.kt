@@ -19,15 +19,21 @@ import com.cabina360.operator.data.local.UploadTask
 import com.cabina360.operator.data.local.UploadTaskDao
 import com.cabina360.operator.data.local.VideoDao
 import com.cabina360.operator.data.video.DefaultVideoProcessor
+import com.cabina360.operator.data.video.VideoEffectMode
 import com.cabina360.operator.data.video.VideoProcessingPlan
 import com.cabina360.operator.data.preferences.OperatorPreferences
 import com.cabina360.operator.data.remote.CabinaApi
 import com.cabina360.operator.data.remote.ReserveTokensRequest
 import com.cabina360.operator.data.remote.UploadCreateRequest
 import com.cabina360.operator.data.remote.UploadProcessingConfigDto
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
 import retrofit2.HttpException
@@ -75,25 +81,48 @@ class SyncRepository(
         videoDao.upsert(video.copy(processingState = "PROCESSING", lastError = null))
         val finalFile = File(original.parentFile, "${video.id}_final.mp4")
         val staging = File(original.parentFile, "${video.id}.processing.mp4")
-        runCatching {
+        try {
             staging.delete()
-            videoProcessor.process(original, staging, video.processingConfigJson)
+            val result = videoProcessor.process(original, staging, video.processingConfigJson)
             AtomicCaptureFile.finalize(staging, finalFile)
+            // Se relee: la toma pudo aceptarse o descartarse mientras se procesaba.
+            val latest = videoDao.get(videoId) ?: return@withContext false
+            val temporal = VideoProcessingPlan.fromJson(latest.processingConfigJson).mode in setOf(
+                VideoEffectMode.REVERSE,
+                VideoEffectMode.BOOMERANG,
+                VideoEffectMode.NORMAL_SLOW_REVERSE,
+            )
+            // Sin aceptar todavía: el video final queda en el teléfono para mostrarlo y se sube al aceptarlo.
+            // Si el efecto lo tuvo que hacer el servidor (respaldo), se sube ya para poder verlo.
+            val hold = latest.uploadState == UPLOAD_AWAITING_ACCEPTANCE && (!temporal || result.temporalRendered)
             videoDao.upsert(
-                video.copy(
+                latest.copy(
                     localPath = finalFile.absolutePath,
                     finalPath = finalFile.absolutePath,
-                    status = "PENDING_UPLOAD",
+                    status = if (hold) "SAVED" else "PENDING_UPLOAD",
                     processingState = "COMPLETED",
-                    uploadState = "PENDING",
+                    uploadState = if (hold) UPLOAD_AWAITING_ACCEPTANCE else "PENDING",
                     sizeBytes = finalFile.length(),
+                    sha256 = null, // archivo nuevo: su hash se calcula al subirlo
                     lastError = null,
+                    processingConfigJson = if (result.temporalRendered) markTemporalRendered(latest.processingConfigJson) else latest.processingConfigJson,
                 ),
             )
-        }.onFailure {
+            true
+        } catch (cancelled: CancellationException) {
+            // "Repetir" detiene el trabajo: no se debe recrear como fallida una toma descartada.
             staging.delete()
-            fail(video, it.message ?: "No se pudo generar el archivo final.")
-        }.isSuccess
+            throw cancelled
+        } catch (error: Exception) {
+            staging.delete()
+            val latest = videoDao.get(videoId) ?: return@withContext false
+            fail(latest, error.message ?: "No se pudo generar el archivo final.")
+        }
+    }
+
+    /** `false` mientras la toma espera que el operador la acepte (no se sube todavía). */
+    suspend fun isUploadReleased(videoId: String): Boolean = withContext(Dispatchers.IO) {
+        videoDao.get(videoId)?.let { it.uploadState != UPLOAD_AWAITING_ACCEPTANCE } ?: false
     }
 
     suspend fun upload(videoId: String): Boolean = withContext(Dispatchers.IO) {
@@ -107,11 +136,21 @@ class SyncRepository(
             video = video.copy(publicToken = claimed.publicToken, publicUrl = claimed.publicUrl)
             videoDao.upsert(video)
         }
+        // El archivo final no cambia tras el procesamiento: se reutiliza su SHA-256
+        // entre reintentos en vez de releer cientos de MB cada vez.
+        val digest = video.sha256?.takeIf { video.sizeBytes == file.length() } ?: sha256(file)
+        video = video.copy(sha256 = digest, sizeBytes = file.length())
         videoDao.upsert(video.copy(uploadState = "UPLOADING", status = "UPLOADING", lastError = null))
-        val digest = sha256(file)
         val savedTask = uploadDao.get(video.id)
-        val session = if (savedTask?.uploadId != null) {
-            api.upload(savedTask.uploadId)
+        val saved = savedTask?.uploadId?.let { id ->
+            runCatching { api.upload(id) }.getOrElse { error ->
+                if (error is HttpException && error.code() == 404) null else throw error
+            }
+        }
+        // Antes una sesión EXPIRED (teléfono más de 48 h sin red) recibía 409 en cada
+        // parte y el video quedaba atascado; ahora se pide de nuevo y el servidor la reactiva.
+        val session = if (saved != null && saved.status in ACTIVE_UPLOAD_STATUSES) {
+            saved
         } else {
             api.createUpload(
                 "android:${video.id}",
@@ -125,7 +164,8 @@ class SyncRepository(
                     durationMs = video.durationMs.coerceAtLeast(1),
                     processingConfig = VideoProcessingPlan.fromJson(video.processingConfigJson).let { plan ->
                         UploadProcessingConfigDto(
-                            effectMode = plan.effectMode,
+                            // Ya trae el efecto aplicado en el teléfono: el servidor solo lo publica.
+                            effectMode = if (plan.temporalRendered) "NORMAL" else plan.effectMode,
                             preserveAudio = plan.audioAssetId.isNotBlank(),
                             bitrate = plan.bitrate,
                         )
@@ -220,6 +260,7 @@ class SyncRepository(
 
     companion object {
         private val processingGate = Semaphore(1, true)
+        internal val ACTIVE_UPLOAD_STATUSES = setOf("CREATED", "RECEIVING", "VERIFYING")
     }
 }
 
@@ -266,7 +307,7 @@ class ProcessingWorker(context: Context, params: WorkerParameters) : CoroutineWo
         val id = inputData.getString(SyncCoordinator.VIDEO_ID) ?: return Result.failure()
         val container = (applicationContext as Cabina360Application).container
         return if (container.syncRepository.process(id)) {
-            container.syncCoordinator.enqueueUpload(id)
+            if (container.syncRepository.isUploadReleased(id)) container.syncCoordinator.enqueueUpload(id)
             Result.success()
         } else Result.failure()
     }
@@ -305,3 +346,12 @@ internal fun missingPartNumbers(totalBytes: Long, partSize: Int, received: Set<I
 
 internal fun isPermanentUploadError(statusCode: Int): Boolean =
     statusCode in setOf(400, 403, 404, 409, 413, 422)
+
+/** Estado de subida de una toma recién procesada que el operador todavía no acepta. */
+const val UPLOAD_AWAITING_ACCEPTANCE = "AWAITING_APPROVAL"
+
+/** Marca en la configuración del video que el efecto temporal ya se aplicó en el teléfono. */
+internal fun markTemporalRendered(configJson: String): String = runCatching {
+    val config = Json.parseToJsonElement(configJson).jsonObject
+    JsonObject(config + ("temporal_rendered" to JsonPrimitive(true))).toString()
+}.getOrDefault(configJson)

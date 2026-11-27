@@ -17,7 +17,20 @@ from apps.uploads.models import UploadSession
 from apps.videos.models import Video
 
 
+class LivenessView(APIView):
+    """Solo indica que el proceso responde. Lo usan Docker y Caddy: si el disco se llena,
+    el sitio (login, galería) debe seguir en pie aunque no acepte nuevas subidas."""
+
+    authentication_classes = []
+    permission_classes = [AllowAny]
+
+    def get(self, request):
+        return Response({"status": "ok"})
+
+
 class HealthView(APIView):
+    """Disponibilidad completa para monitoreo; sin cifras del disco (solo en métricas)."""
+
     authentication_classes = []
     permission_classes = [AllowAny]
 
@@ -46,7 +59,7 @@ class HealthView(APIView):
             {
                 "status": "ok" if healthy else "unhealthy",
                 "checks": checks,
-                "storage": capacity.as_dict() if capacity else None,
+                "storage": {"healthy": capacity.healthy} if capacity else None,
             },
             status=status.HTTP_200_OK if healthy else status.HTTP_503_SERVICE_UNAVAILABLE,
         )

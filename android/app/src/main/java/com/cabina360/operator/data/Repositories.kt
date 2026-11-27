@@ -20,6 +20,7 @@ import com.cabina360.operator.data.remote.UpdateEventRequest
 import com.cabina360.operator.data.remote.UpdateProfileRequest
 import com.cabina360.operator.data.remote.ChangePasswordRequest
 import com.cabina360.operator.data.remote.PasswordResetRequest
+import com.cabina360.operator.data.remote.VideoDto
 import com.cabina360.operator.data.security.SecureTokenStore
 import com.cabina360.operator.data.security.SessionTokens
 import com.cabina360.operator.data.video.BrandingAssetStore
@@ -47,6 +48,7 @@ interface EventRepository {
     suspend fun refresh()
     suspend fun eventTypes(): List<EventTypeDto>
     suspend fun details(eventId: String): EventDto
+    suspend fun videos(eventId: String): List<VideoDto>
     suspend fun create(request: CreateEventRequest): EventDto
     suspend fun update(eventId: String, name: String, eventType: String, settings: EventSettingsDto): EventDto
 }
@@ -88,7 +90,11 @@ class DefaultAuthRepository(
     }
 
     override suspend fun changePassword(current: String, next: String, confirmation: String) {
-        api.changePassword(ChangePasswordRequest(current, next, confirmation))
+        val response = api.changePassword(ChangePasswordRequest(current, next, confirmation))
+        // El servidor cierra todas las sesiones anteriores; este dispositivo sigue conectado.
+        if (response.access != null && response.refresh != null) {
+            tokenStore.write(SessionTokens(response.access, response.refresh))
+        }
     }
 
     override suspend fun requestPasswordReset(email: String) {
@@ -120,6 +126,8 @@ class DefaultEventRepository(
     override suspend fun eventTypes() = api.eventTypes()
 
     override suspend fun details(eventId: String) = api.event(eventId)
+
+    override suspend fun videos(eventId: String) = api.eventVideos(eventId)
 
     override suspend fun create(request: CreateEventRequest): EventDto {
         val created = api.createEvent(request)

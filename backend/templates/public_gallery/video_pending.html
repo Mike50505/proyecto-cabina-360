@@ -1,11 +1,20 @@
 {% extends "public_gallery/base.html" %}
+{% load static %}
 {% block title %}Tu video · {{ event.name }}{% endblock %}
 {% block content %}
-<section class="card">
-  <div class="eyebrow">{{ event.name }}</div>
-  <h1>Tu video se está preparando</h1>
-  <p>Puedes conservar esta página y volver a intentarlo en unos minutos.</p>
-  <div class="status">Esperando el video</div>
+<section class="hero">
+  <div class="hero-body">
+    <span class="eyebrow">{{ event.name }}</span>
+    <span class="badge-icon pulse" aria-hidden="true"><svg class="icon icon-lg"><use href="#i-video"/></svg></span>
+    <h1>Tu video se está preparando</h1>
+    <p class="lead">Suele estar listo uno o dos minutos después de grabarse. <span id="auto-check" hidden>Esta página se actualiza sola en unos segundos; no necesitas cerrarla.</span></p>
+    <div class="actions">
+      <a class="button secondary" href="{{ request.path }}"><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg>Revisar ahora</a>
+    </div>
+    <p class="notice"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg><span>Si la cabina se quedó sin internet, tu video se subirá en cuanto recupere la conexión. Guarda este enlace para volver más tarde.</span></p>
+  </div>
 </section>
 {% endblock %}
-
+{% block scripts %}
+<script src="{% static 'js/pending.js' %}" defer></script>
+{% endblock %}

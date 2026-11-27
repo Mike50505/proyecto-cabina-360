@@ -3,6 +3,9 @@
 package com.cabina360.operator.data.video
 
 import android.content.Context
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.CancellationException
+import android.util.Log
 import android.graphics.Color
 import android.graphics.Canvas
 import android.graphics.Bitmap
@@ -104,6 +107,9 @@ data class VideoProcessingPlan(
     @SerialName("boomerang_enabled") val boomerangEnabled: Boolean = false,
     @SerialName("motion_sensor_enabled") val motionSensorEnabled: Boolean = false,
     val bitrate: Int? = null,
+    @SerialName("bitrate_mode") val bitrateMode: String = "HIGH",
+    /** El teléfono ya generó Reversa/Boomerang/Ritmo 360: el servidor no debe volver a aplicarlo. */
+    @SerialName("temporal_rendered") val temporalRendered: Boolean = false,
 ) {
     val mode: VideoEffectMode
         get() = runCatching { VideoEffectMode.valueOf(effectMode) }
@@ -155,15 +161,33 @@ interface VideoEffect {
     suspend fun render(input: File, output: File, plan: VideoProcessingPlan)
 }
 
+data class VideoProcessingResult(val temporalRendered: Boolean)
+
 class DefaultVideoProcessor(
     private val context: Context,
     private val assetStore: BrandingAssetStore = BrandingAssetStore(context),
     private val audioAssetStore: AudioAssetStore = AudioAssetStore(context),
 ) {
-    suspend fun process(input: File, output: File, configJson: String) {
-        val plan = VideoProcessingPlan.fromJson(configJson)
+    suspend fun process(input: File, output: File, configJson: String): VideoProcessingResult {
+        val configured = VideoProcessingPlan.fromJson(configJson)
+        // El bitrate final se ajusta a lo que la cámara grabó de verdad (resolución y fps reales).
+        val plan = withContext(Dispatchers.IO) {
+            VideoQuality.deliveryBitrateFor(input, QualityPreset.fromId(configured.bitrateMode))
+        }?.let { configured.copy(bitrate = it) } ?: configured
         val brandingFile = plan.overlayAssetId.takeIf(String::isNotBlank)?.let(assetStore::fileFor)?.takeIf(File::isFile)
         val audioFile = plan.audioAssetId.takeIf(String::isNotBlank)?.let(audioAssetStore::fileFor)?.takeIf(File::isFile)
+        if (plan.mode in TEMPORAL_EFFECT_MODES) {
+            try {
+                Media3VideoEffect(context, brandingFile, audioFile).renderTemporal(input, output, plan)
+                return VideoProcessingResult(temporalRendered = true)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                // Algunos codificadores no respetan "solo cuadros clave": el servidor termina el efecto, como antes.
+                Log.w("CabinaVideo", "No se pudo generar el efecto en el teléfono; lo terminará el servidor.", error)
+                output.delete()
+            }
+        }
         val needsLocalRender = plan.mode == VideoEffectMode.SLOW_MOTION || plan.speedSegments.any { it.speed != 1f } ||
             plan.overlayText.isNotBlank() || brandingFile != null ||
             plan.sticker != "NONE" || plan.frameStyle != "NONE" ||
@@ -172,6 +196,7 @@ class DefaultVideoProcessor(
             PassthroughVideoEffect
         } else Media3VideoEffect(context, brandingFile, audioFile)
         effect.render(input, output, plan)
+        return VideoProcessingResult(temporalRendered = false)
     }
 }
 
@@ -228,15 +253,7 @@ private class Media3VideoEffect(
             }
             builder.setSpeed(speedProvider)
         }
-        val overlays = mutableListOf<TextureOverlay>()
-        val hasVisualTemplate = plan.design.elements.isNotEmpty() || plan.design.frameAsset != "NONE"
-        if (hasVisualTemplate) overlays += DesignCanvasOverlay(context, plan.design)
-        if (!hasVisualTemplate && plan.overlayText.isNotBlank()) overlays += textOverlay(plan)
-        if (brandingFile != null) overlays += imageOverlay(plan, brandingFile)
-        if (!hasVisualTemplate && plan.sticker != "NONE") overlays += stickerOverlay(plan)
-        if (!hasVisualTemplate && plan.frameStyle != "NONE") overlays += VideoFrameOverlay(plan.frameStyle)
-        val videoEffects = mutableListOf<Effect>()
-        if (overlays.isNotEmpty()) videoEffects += OverlayEffect(overlays)
+        val videoEffects = videoEffects(plan)
         val videoAudioEffects = mutableListOf<AudioProcessor>()
         if (plan.audioMicVolume < 1f) videoAudioEffects += GainProcessor(ConstantGainProvider(plan.audioMicVolume))
         if (videoEffects.isNotEmpty() || videoAudioEffects.isNotEmpty()) builder.setEffects(Effects(videoAudioEffects, videoEffects))
@@ -259,15 +276,8 @@ private class Media3VideoEffect(
                     }
                 }
                 val transformerBuilder = Transformer.Builder(context).addListener(listener)
-                plan.bitrate?.takeIf { it in 500_000..100_000_000 }?.let { targetBitrate ->
-                    transformerBuilder.setEncoderFactory(
-                        DefaultEncoderFactory.Builder(context)
-                            .setRequestedVideoEncoderSettings(
-                                VideoEncoderSettings.Builder().setBitrate(targetBitrate).build(),
-                            )
-                            .build(),
-                    )
-                }
+                // Perfil High + bitrate de entrega del nivel de calidad del evento.
+                transformerBuilder.setEncoderFactory(deliveryEncoderFactory(context, plan.bitrate))
                 transformer = transformerBuilder.build()
                 continuation.invokeOnCancellation { transformer.cancel() }
                 if (audioFile == null) {
@@ -316,6 +326,93 @@ private class Media3VideoEffect(
                     transformer.start(Composition.Builder(listOf(videoSequence, audioSequence)).build(), output.absolutePath)
                 }
             }
+        }
+    }
+
+    private fun videoEffects(plan: VideoProcessingPlan): List<Effect> {
+        val overlays = mutableListOf<TextureOverlay>()
+        val hasVisualTemplate = plan.design.elements.isNotEmpty() || plan.design.frameAsset != "NONE"
+        if (hasVisualTemplate) overlays += DesignCanvasOverlay(context, plan.design)
+        if (!hasVisualTemplate && plan.overlayText.isNotBlank()) overlays += textOverlay(plan)
+        if (brandingFile != null) overlays += imageOverlay(plan, brandingFile)
+        if (!hasVisualTemplate && plan.sticker != "NONE") overlays += stickerOverlay(plan)
+        if (!hasVisualTemplate && plan.frameStyle != "NONE") overlays += VideoFrameOverlay(plan.frameStyle)
+        return if (overlays.isEmpty()) emptyList() else listOf(OverlayEffect(overlays))
+    }
+
+    /** Música recortada a la duración del video final, con volumen y fundidos. */
+    private fun musicSequence(plan: VideoProcessingPlan, audio: File, renderedVideoDurationMs: Long): EditedMediaItemSequence {
+        val audioStartMs = (plan.audioStartSeconds * 1_000L).toLong()
+        val selectedAudioEndMs = (plan.audioEndSeconds * 1_000L).toLong().takeIf { it > audioStartMs }
+        val audioEndMs = minOf(audioStartMs + renderedVideoDurationMs, selectedAudioEndMs ?: Long.MAX_VALUE)
+        val audioMediaItem = MediaItem.Builder()
+            .setUri(Uri.fromFile(audio))
+            .setClippingConfiguration(
+                MediaItem.ClippingConfiguration.Builder()
+                    .setStartPositionMs(audioStartMs)
+                    .setEndPositionMs(audioEndMs)
+                    .build(),
+            )
+            .build()
+        val audioItem = EditedMediaItem.Builder(audioMediaItem)
+            .setRemoveVideo(true)
+            .setEffects(
+                Effects(
+                    listOf(
+                        GainProcessor(
+                            AudioEnvelopeGainProvider(
+                                volume = plan.audioMusicVolume,
+                                durationSeconds = renderedVideoDurationMs / 1_000f,
+                                fadeInSeconds = plan.audioFadeInSeconds,
+                                fadeOutSeconds = plan.audioFadeOutSeconds,
+                            ),
+                        ),
+                    ),
+                    emptyList(),
+                ),
+            )
+            .build()
+        return EditedMediaItemSequence.Builder(audioItem).setIsLooping(false).build()
+    }
+
+    /**
+     * Reversa, Boomerang o Ritmo 360 completos en el teléfono:
+     * 1) clip hacia adelante (diseño, logo y velocidad) con solo cuadros clave y sin sonido;
+     * 2) el mismo clip al revés, reordenando cuadros; 3) unión + música y codificación final.
+     * El micrófono no se incluye (el movimiento al revés no tiene un sonido que tenga sentido).
+     */
+    suspend fun renderTemporal(input: File, output: File, plan: VideoProcessingPlan) {
+        val sourceDurationMs = withContext(Dispatchers.IO) { mediaDurationMs(input) }.takeIf { it > 0 } ?: (plan.durationSeconds * 1_000L)
+        val work = File(output.parentFile, "${output.nameWithoutExtension}.temporal")
+        withContext(Dispatchers.IO) {
+            work.deleteRecursively()
+            work.mkdirs()
+        }
+        val forward = File(work, "forward.mp4")
+        val backward = File(work, "backward.mp4")
+        try {
+            val segments = temporalForwardSegments(plan)
+            val forwardItem = EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(input)))
+                .setRemoveAudio(true)
+                .apply { if (segments.isNotEmpty()) setSpeed(segmentSpeedProvider(segments, sourceDurationMs)) }
+                .apply { videoEffects(plan).takeIf { it.isNotEmpty() }?.let { setEffects(Effects(emptyList(), it)) } }
+                .build()
+            exportComposition(
+                context,
+                Composition.Builder(EditedMediaItemSequence.Builder(forwardItem).build()).build(),
+                forward,
+                intraOnlyEncoderFactory(context, plan.bitrate),
+            )
+            withContext(Dispatchers.IO) { reverseIntraOnlyVideo(forward, backward) }
+            val clips = if (plan.mode == VideoEffectMode.REVERSE) listOf(backward) else listOf(forward, backward)
+            val renderedDurationMs = withContext(Dispatchers.IO) { clips.sumOf(::mediaDurationMs) }
+            val sequences = mutableListOf(
+                EditedMediaItemSequence.Builder(clips.map { EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(it))).build() }).build(),
+            )
+            audioFile?.let { sequences += musicSequence(plan, it, renderedDurationMs) }
+            exportComposition(context, Composition.Builder(sequences).build(), output, deliveryEncoderFactory(context, plan.bitrate))
+        } finally {
+            withContext(NonCancellable + Dispatchers.IO) { work.deleteRecursively() }
         }
     }
 
@@ -393,71 +490,29 @@ private class AudioEnvelopeGainProvider(
     override fun isUnityUntil(samplePosition: Long, sampleRate: Int): Long = samplePosition
 }
 
+/**
+ * Diseño del evento sobre el video. Se dibuja una sola vez por tamaño de video: si el lienzo no
+ * cambia, Media3 reutiliza la misma textura en todos los cuadros (antes se redibujaba y se volvía a
+ * subir a la GPU en cada cuadro).
+ */
 private class DesignCanvasOverlay(
     private val context: Context,
     private val template: OverlayTemplate,
 ) : CanvasOverlay(true) {
-    private val bitmaps = mutableMapOf<String, Bitmap?>()
+    private var drawnOn: Canvas? = null
 
     override fun onDraw(canvas: Canvas, presentationTimeUs: Long) {
+        if (drawnOn === canvas) return
         canvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
-        template.elements.sortedBy { it.zIndex }.forEach { element ->
-            val centerX = element.x * canvas.width
-            val centerY = element.y * canvas.height
-            canvas.save()
-            canvas.rotate(element.rotation, centerX, centerY)
-            if (element.type == "STICKER") {
-                val bitmap = assetBitmap("design/stickers/${element.asset}")
-                if (bitmap != null) {
-                    val width = canvas.width * (element.fontSize / 1080f) * element.scale
-                    val height = width * bitmap.height / bitmap.width.toFloat()
-                    canvas.drawBitmap(
-                        bitmap,
-                        null,
-                        RectF(centerX - width / 2f, centerY - height / 2f, centerX + width / 2f, centerY + height / 2f),
-                        Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG),
-                    )
-                }
-            } else {
-                val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = runCatching { Color.parseColor(element.color) }.getOrDefault(Color.WHITE)
-                    textSize = canvas.width * (element.fontSize / 1080f) * element.scale
-                    textAlign = when (element.alignment) {
-                        "LEFT" -> Paint.Align.LEFT
-                        "RIGHT" -> Paint.Align.RIGHT
-                        else -> Paint.Align.CENTER
-                    }
-                    typeface = assetTypeface(element.font)
-                }
-                val baseline = centerY - (paint.ascent() + paint.descent()) / 2f
-                canvas.drawText(element.content, centerX, baseline, paint)
-            }
-            canvas.restore()
-        }
-        if (template.frameAsset != "NONE") {
-            assetBitmap("design/frames/${template.frameAsset}")?.let { bitmap ->
-                canvas.drawBitmap(
-                    bitmap,
-                    null,
-                    RectF(0f, 0f, canvas.width.toFloat(), canvas.height.toFloat()),
-                    Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG),
-                )
-            }
-        }
-    }
-
-    private fun assetBitmap(path: String): Bitmap? = bitmaps.getOrPut(path) {
-        runCatching { context.assets.open(path).use { BitmapFactory.decodeStream(it) } }.getOrNull()
-    }
-
-    private fun assetTypeface(font: String): Typeface = when (font) {
-        "SERIF" -> Typeface.create(Typeface.SERIF, Typeface.BOLD)
-        "MONOSPACE" -> Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
-        "CONDENSED" -> Typeface.create("sans-serif-condensed", Typeface.BOLD)
-        "CURSIVE" -> Typeface.create("cursive", Typeface.NORMAL)
-        "SANS" -> Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-        else -> runCatching { Typeface.createFromAsset(context.assets, "design/fonts/$font") }
-            .getOrDefault(Typeface.DEFAULT_BOLD)
+        OverlayRenderer.draw(
+            canvas,
+            template,
+            canvas.width.toFloat(),
+            canvas.height.toFloat(),
+            OverlayAssetCache.get(context),
+            blocking = true,
+        )
+        drawnOn = canvas
     }
 }
 

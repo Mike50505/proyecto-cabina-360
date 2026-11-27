@@ -1,480 +1,560 @@
-@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
-
 package com.cabina360.operator.ui.editor
 
-import com.cabina360.operator.ui.tr
-
-import android.graphics.BitmapFactory
-import android.graphics.Color as AndroidColor
-import android.graphics.Typeface
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.Canvas
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.calculatePan
-import androidx.compose.foundation.gestures.calculateRotation
-import androidx.compose.foundation.gestures.calculateZoom
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.FormatAlignLeft
+import androidx.compose.material.icons.automirrored.filled.FormatAlignRight
 import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.material.icons.filled.BlurOn
+import androidx.compose.material.icons.filled.BorderColor
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.EmojiEmotions
+import androidx.compose.material.icons.filled.FilterFrames
+import androidx.compose.material.icons.filled.Flip
+import androidx.compose.material.icons.filled.FlipToBack
+import androidx.compose.material.icons.filled.FlipToFront
+import androidx.compose.material.icons.filled.FontDownload
+import androidx.compose.material.icons.filled.FormatAlignCenter
+import androidx.compose.material.icons.filled.FormatColorFill
+import androidx.compose.material.icons.filled.FormatColorText
 import androidx.compose.material.icons.filled.Layers
-import androidx.compose.material.icons.filled.Stars
+import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.filled.Opacity
 import androidx.compose.material.icons.filled.TextFields
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.layout
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowCompat
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.cabina360.operator.data.video.DesignAssets
+import com.cabina360.operator.data.video.FrameCatalog
 import com.cabina360.operator.data.video.OverlayAssetRepository
 import com.cabina360.operator.data.video.OverlayElement
 import com.cabina360.operator.data.video.OverlayTemplate
+import com.cabina360.operator.ui.pressable
+import com.cabina360.operator.ui.theme.CabinaTheme
+import com.cabina360.operator.ui.tr
+import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
-private enum class AssetPanel { NONE, STICKERS, FRAMES }
+private enum class MainTool { FRAMES, STICKERS, LAYERS }
 
+private enum class ElementTool { EDIT, FONT, COLOR, STROKE, BACKGROUND, SHADOW, FORMAT, ADJUST, FLIP, OPACITY, LAYER, DUPLICATE, DELETE }
+
+private val TEXT_TOOLS = listOf(
+    ElementTool.EDIT, ElementTool.FONT, ElementTool.COLOR, ElementTool.STROKE, ElementTool.BACKGROUND,
+    ElementTool.SHADOW, ElementTool.FORMAT, ElementTool.OPACITY, ElementTool.LAYER, ElementTool.DUPLICATE, ElementTool.DELETE,
+)
+private val STICKER_TOOLS = listOf(
+    ElementTool.ADJUST, ElementTool.FLIP, ElementTool.OPACITY, ElementTool.LAYER, ElementTool.DUPLICATE, ElementTool.DELETE,
+)
+
+/** Herramientas que abren un panel (el resto actúa al tocarlas). */
+private val PANEL_TOOLS = setOf(ElementTool.FONT, ElementTool.COLOR, ElementTool.STROKE, ElementTool.BACKGROUND, ElementTool.FORMAT, ElementTool.ADJUST, ElementTool.OPACITY, ElementTool.LAYER)
+
+/**
+ * Editor del diseño que se pone encima de cada video, al estilo de PicsArt o Canva:
+ * lienzo al centro, herramientas abajo y paneles que suben sobre ellas.
+ *
+ * Los cambios se aplican al momento ([onTemplateChange]); "✕" los descarta y "Listo" los conserva.
+ */
 @Composable
 fun VisualDesignEditor(
     template: OverlayTemplate,
     onTemplateChange: (OverlayTemplate) -> Unit,
+    onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    eventTypeCode: String? = null,
 ) {
-    val latestCallback by rememberUpdatedState(onTemplateChange)
-    val state = remember { DesignEditorState(template) { latestCallback(it) } }
+    CabinaTheme(dark = true) {
+        LightSystemBars()
+        EditorContent(template, onTemplateChange, onClose, eventTypeCode, modifier)
+    }
+}
+
+/** Íconos claros en la barra de estado y de navegación mientras el editor (oscuro) está abierto. */
+@Composable
+private fun LightSystemBars() {
+    val view = LocalView.current
+    DisposableEffect(view) {
+        val window = (view.parent as? DialogWindowProvider)?.window ?: view.context.findActivity()?.window
+        val controller = window?.let { WindowCompat.getInsetsController(it, view) }
+        val previousStatus = controller?.isAppearanceLightStatusBars
+        val previousNavigation = controller?.isAppearanceLightNavigationBars
+        controller?.isAppearanceLightStatusBars = false
+        controller?.isAppearanceLightNavigationBars = false
+        onDispose {
+            previousStatus?.let { controller.isAppearanceLightStatusBars = it }
+            previousNavigation?.let { controller.isAppearanceLightNavigationBars = it }
+        }
+    }
+}
+
+private tailrec fun android.content.Context.findActivity(): android.app.Activity? = when (this) {
+    is android.app.Activity -> this
+    is android.content.ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
+
+@Composable
+private fun EditorContent(
+    template: OverlayTemplate,
+    onTemplateChange: (OverlayTemplate) -> Unit,
+    onClose: () -> Unit,
+    eventTypeCode: String?,
+    modifier: Modifier,
+) {
+    val latestChange by rememberUpdatedState(onTemplateChange)
+    val state = remember { DesignEditorState(template) { latestChange(it) } }
     val context = LocalContext.current
     val assets = remember(context) { OverlayAssetRepository.load(context) }
     val haptics = LocalHapticFeedback.current
-    var panel by remember { mutableStateOf(AssetPanel.NONE) }
+    var mainTool by remember { mutableStateOf<MainTool?>(if (template.isEmpty) MainTool.FRAMES else null) }
+    var elementTool by remember { mutableStateOf<ElementTool?>(null) }
+    var textDraft by remember { mutableStateOf<TextDraft?>(null) }
+    var backdrop by rememberSaveable { mutableStateOf(CanvasBackdrop.DARK) }
+    var confirmDiscard by remember { mutableStateOf(false) }
+    var notice by remember { mutableStateOf<String?>(null) }
+    val initialCategory = remember { FrameCatalog.initialCategory(template.frameAsset, eventTypeCode).id }
+    val selected = state.selected
+    val fullNotice = tr("Llegaste al máximo de ${OverlayTemplate.MAX_ELEMENTS} textos y stickers.", "You reached the limit of ${OverlayTemplate.MAX_ELEMENTS} items.")
 
-    LaunchedEffect(state.snapX, state.snapY) {
-        if (state.snapX || state.snapY) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+    LaunchedEffect(state.snapX, state.snapY, state.snapRotation) {
+        if (state.snapX || state.snapY || state.snapRotation) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+    }
+    LaunchedEffect(state.selectedId) {
+        if (state.selectedId != null) mainTool = null
+        val tools = when {
+            selected == null -> emptyList()
+            selected.isText -> TEXT_TOOLS
+            else -> STICKER_TOOLS
+        }
+        if (elementTool !in tools) elementTool = null
+    }
+    LaunchedEffect(notice) {
+        if (notice != null) { delay(2_800); notice = null }
     }
 
-    Column(modifier.fillMaxSize().padding(horizontal = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(tr("Diseño", "Design"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-                Text(tr("Toca un objeto y usa uno o dos dedos.", "Tap an object and use one or two fingers."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            IconButton(onClick = state::undo, enabled = state.canUndo) {
-                Icon(Icons.AutoMirrored.Filled.Undo, "Deshacer")
-            }
-            IconButton(onClick = state::redo, enabled = state.canRedo) {
-                Icon(Icons.AutoMirrored.Filled.Redo, "Rehacer")
-            }
+    fun requestClose() {
+        if (state.hasChanges) confirmDiscard = true else onClose()
+    }
+
+    fun startNewText() {
+        if (state.isFull) notice = fullNotice else textDraft = TextDraft.new()
+    }
+
+    fun finishText(draft: TextDraft) {
+        val content = draft.value.text.trim('\n', ' ')
+        val id = draft.editingId
+        when {
+            id == null && content.isNotBlank() -> state.addText(content, draft.font, draft.color)
+            id != null && content.isBlank() -> { state.select(id); state.deleteSelected() }
+            id != null -> { state.select(id); state.updateSelected { it.copy(content = content, font = draft.font, color = draft.color) } }
         }
+        textDraft = null
+    }
 
-        EditorCanvas(state, Modifier.weight(1f).fillMaxWidth())
+    BackHandler {
+        when {
+            textDraft != null -> textDraft = null
+            elementTool != null -> elementTool = null
+            state.selectedId != null -> state.select(null)
+            mainTool != null -> mainTool = null
+            else -> requestClose()
+        }
+    }
 
-        if (state.selected == null && panel == AssetPanel.NONE) {
-            MainTools(
-                onText = { state.addText() },
-                onStickers = { panel = AssetPanel.STICKERS },
-                onFrames = { panel = AssetPanel.FRAMES },
+    Box(modifier.fillMaxSize().background(EditorColors.Workspace)) {
+        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+            EditorTopBar(
+                canUndo = state.canUndo,
+                canRedo = state.canRedo,
+                backdrop = backdrop,
+                onClose = ::requestClose,
+                onUndo = state::undo,
+                onRedo = state::redo,
+                onToggleBackdrop = { backdrop = if (backdrop == CanvasBackdrop.DARK) CanvasBackdrop.LIGHT else CanvasBackdrop.DARK },
+                onDone = onClose,
             )
-        } else if (panel == AssetPanel.STICKERS) {
-            StickerSelector(assets, onClose = { panel = AssetPanel.NONE }) { asset ->
-                state.addSticker(asset)
-                panel = AssetPanel.NONE
-            }
-        } else if (panel == AssetPanel.FRAMES) {
-            FrameSelector(assets, state.template.frameAsset, onClose = { panel = AssetPanel.NONE }) { asset ->
-                state.setFrame(asset)
-                panel = AssetPanel.NONE
-                state.select(null)
-            }
-        } else {
-            SelectedElementPanel(state, assets, onClose = { state.select(null) })
-        }
-    }
-}
-
-@Composable
-fun VisualTemplateOverlay(template: OverlayTemplate, modifier: Modifier = Modifier) {
-    BoxWithConstraints(modifier) {
-        val canvasWidth = constraints.maxWidth.toFloat()
-        val canvasHeight = constraints.maxHeight.toFloat()
-        template.elements.sortedBy { it.zIndex }.forEach { element ->
-            ReadOnlyOverlayItem(element, canvasWidth, canvasHeight)
-        }
-        FramePreview(template.frameAsset)
-    }
-}
-
-@Composable
-private fun ReadOnlyOverlayItem(element: OverlayElement, canvasWidth: Float, canvasHeight: Float) {
-    val density = LocalDensity.current
-    val fontSize = with(density) { (canvasWidth * element.fontSize / 1080f).toSp() }
-    val assetWidth = with(density) { (canvasWidth * element.fontSize / 1080f).toDp() }
-    Box(
-        Modifier.normalizedPosition(element.x, element.y, canvasWidth, canvasHeight)
-            .graphicsLayer {
-                scaleX = element.scale
-                scaleY = element.scale
-                rotationZ = element.rotation
-                transformOrigin = TransformOrigin.Center
-            },
-        contentAlignment = Alignment.Center,
-    ) {
-        if (element.type == "TEXT") {
-            Text(
-                element.content,
-                color = safeColor(element.color),
-                fontFamily = assetFontFamily(element.font),
-                fontWeight = if (element.font == "CONDENSED") FontWeight.Black else FontWeight.SemiBold,
-                fontSize = fontSize,
-                textAlign = when (element.alignment) { "LEFT" -> TextAlign.Left; "RIGHT" -> TextAlign.Right; else -> TextAlign.Center },
-                maxLines = 3,
+            EditorCanvas(
+                state = state,
+                backdrop = backdrop,
+                onEditText = { element -> textDraft = TextDraft.of(element) },
+                onBackgroundTap = { elementTool = null },
+                modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp),
             )
-        } else {
-            StickerImage(element.asset, assetWidth)
-        }
-    }
-}
-
-@Composable
-private fun EditorCanvas(state: DesignEditorState, modifier: Modifier) {
-    Box(modifier, contentAlignment = Alignment.Center) {
-        val ratio = when (state.template.aspectRatio) {
-            "16:9" -> 16f / 9f
-            "1:1" -> 1f
-            else -> 9f / 16f
-        }
-        BoxWithConstraints(
-            Modifier.fillMaxHeight().widthIn(max = 520.dp).aspectRatio(ratio)
-                .clip(RoundedCornerShape(18.dp))
-                .background(Color(0xFF17141F))
-                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(18.dp)),
-        ) {
-            val canvasWidth = constraints.maxWidth.toFloat()
-            val canvasHeight = constraints.maxHeight.toFloat()
-            Canvas(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { state.select(null) } }) {
-                drawRect(Color(0xFF252030))
-                drawCircle(Color(0xFF302944), radius = size.minDimension * 0.32f, center = center)
-                if (state.snapX) drawLine(Color(0xFFFF4FA3), start = androidx.compose.ui.geometry.Offset(state.selected?.x.orZero() * size.width, 0f), end = androidx.compose.ui.geometry.Offset(state.selected?.x.orZero() * size.width, size.height), strokeWidth = 1.5.dp.toPx())
-                if (state.snapY) drawLine(Color(0xFFFF4FA3), start = androidx.compose.ui.geometry.Offset(0f, state.selected?.y.orZero() * size.height), end = androidx.compose.ui.geometry.Offset(size.width, state.selected?.y.orZero() * size.height), strokeWidth = 1.5.dp.toPx())
-            }
-            Text("ÁREA DEL VIDEO", color = Color.White.copy(alpha = 0.16f), style = MaterialTheme.typography.labelMedium, modifier = Modifier.align(Alignment.Center))
-            state.template.elements.sortedBy { it.zIndex }.forEach { element ->
-                OverlayItem(element, element.id == state.selectedId, canvasWidth, canvasHeight, state)
-            }
-            FramePreview(state.template.frameAsset)
-        }
-    }
-}
-
-@Composable
-private fun OverlayItem(
-    element: OverlayElement,
-    selected: Boolean,
-    canvasWidth: Float,
-    canvasHeight: Float,
-    state: DesignEditorState,
-) {
-    val selection = if (selected) Modifier.border(1.dp, Color.White.copy(alpha = 0.85f), RoundedCornerShape(5.dp)) else Modifier
-    val density = LocalDensity.current
-    val fontSize = with(density) { (canvasWidth * element.fontSize / 1080f).toSp() }
-    val assetWidth = with(density) { (canvasWidth * element.fontSize / 1080f).toDp() }
-    Box(
-        Modifier.normalizedPosition(element.x, element.y, canvasWidth, canvasHeight)
-            .graphicsLayer {
-                scaleX = element.scale
-                scaleY = element.scale
-                rotationZ = element.rotation
-                transformOrigin = TransformOrigin.Center
-            }
-            .then(selection)
-            .padding(horizontal = 7.dp, vertical = 4.dp)
-            .pointerInput(element.id, canvasWidth, canvasHeight) {
-                awaitEachGesture {
-                    awaitFirstDown(requireUnconsumed = false)
-                    state.beginGesture(element.id)
-                    do {
-                        val event = awaitPointerEvent()
-                        val pan = event.calculatePan()
-                        state.transformSelected(
-                            pan.x / canvasWidth,
-                            pan.y / canvasHeight,
-                            event.calculateZoom(),
-                            event.calculateRotation(),
+            Column(Modifier.fillMaxWidth().background(EditorColors.Bar).animateContentSize()) {
+                if (selected != null) {
+                    elementTool?.takeIf { it in PANEL_TOOLS }?.let { tool ->
+                        ElementToolPanel(tool, selected, state, assets.fonts)
+                        HorizontalDivider(color = EditorColors.Separator, thickness = 0.5.dp)
+                    }
+                    ElementToolbar(
+                        element = selected,
+                        active = elementTool,
+                        canReorder = state.canBringForward || state.canSendBackward,
+                        onDeselect = { state.select(null) },
+                        onTool = { tool ->
+                            when (tool) {
+                                ElementTool.EDIT -> textDraft = TextDraft.of(selected)
+                                ElementTool.SHADOW -> state.updateSelected { it.copy(shadow = !it.shadow) }
+                                ElementTool.FLIP -> state.toggleFlip()
+                                ElementTool.DUPLICATE -> if (state.isFull) notice = fullNotice else state.duplicateSelected()
+                                ElementTool.DELETE -> state.deleteSelected()
+                                else -> elementTool = if (elementTool == tool) null else tool
+                            }
+                        },
+                    )
+                } else {
+                    when (mainTool) {
+                        MainTool.FRAMES -> FramesPanel(
+                            categories = assets.frameCategories,
+                            selectedFrame = state.template.frameAsset,
+                            initialCategoryId = FrameCatalog.categoryOf(state.template.frameAsset)?.id ?: initialCategory,
+                            onSelect = state::setFrame,
+                            onClose = { mainTool = null },
                         )
-                        event.changes.forEach { if (it.pressed) it.consume() }
-                    } while (event.changes.any { it.pressed })
-                    state.endGesture()
-                }
-            },
-        contentAlignment = Alignment.Center,
-    ) {
-        if (element.type == "TEXT") {
-            Text(
-                element.content,
-                color = safeColor(element.color),
-                fontFamily = assetFontFamily(element.font),
-                fontWeight = if (element.font == "CONDENSED") FontWeight.Black else FontWeight.SemiBold,
-                fontSize = fontSize,
-                textAlign = when (element.alignment) { "LEFT" -> TextAlign.Left; "RIGHT" -> TextAlign.Right; else -> TextAlign.Center },
-                maxLines = 3,
-            )
-        } else {
-            StickerImage(element.asset, assetWidth)
-        }
-    }
-}
-
-private fun Modifier.normalizedPosition(x: Float, y: Float, width: Float, height: Float) = layout { measurable, constraints ->
-    val placeable = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
-    layout(placeable.width, placeable.height) {
-        placeable.placeRelative(
-            (x * width - placeable.width / 2f).roundToInt(),
-            (y * height - placeable.height / 2f).roundToInt(),
-        )
-    }
-}
-
-@Composable
-private fun MainTools(onText: () -> Unit, onStickers: () -> Unit, onFrames: () -> Unit) {
-    Surface(shape = RoundedCornerShape(18.dp), tonalElevation = 3.dp) {
-        Row(Modifier.fillMaxWidth().padding(8.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-            ToolButton(tr("Texto", "Text"), Icons.Default.TextFields, onText)
-            ToolButton("Stickers", Icons.Default.Stars, onStickers)
-            ToolButton(tr("Marcos", "Frames"), Icons.Default.Layers, onFrames)
-        }
-    }
-}
-
-@Composable
-private fun ToolButton(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit) {
-    TextButton(onClick) { Icon(icon, null, Modifier.size(20.dp)); Spacer(Modifier.size(6.dp)); Text(label) }
-}
-
-@Composable
-private fun SelectedElementPanel(state: DesignEditorState, assets: DesignAssets, onClose: () -> Unit) {
-    val element = state.selected ?: return
-    Surface(shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp), tonalElevation = 4.dp) {
-        LazyColumn(Modifier.fillMaxWidth().height(230.dp).padding(horizontal = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            item {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (element.type == "TEXT") tr("Editar texto", "Edit text") else tr("Editar sticker", "Edit sticker"), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                    TextButton(onClose) { Text(tr("Listo", "Done")) }
-                }
-            }
-            item {
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    AssistChip(state::duplicateSelected, { Text(tr("Duplicar", "Duplicate")) }, leadingIcon = { Icon(Icons.Default.ContentCopy, null, Modifier.size(17.dp)) })
-                    AssistChip(state::sendBackward, { Text(tr("Atrás", "Back")) })
-                    AssistChip(state::bringForward, { Text(tr("Frente", "Front")) })
-                    IconButton(state::deleteSelected) { Icon(Icons.Default.DeleteOutline, "Eliminar", tint = MaterialTheme.colorScheme.error) }
-                }
-            }
-            if (element.type == "TEXT") {
-                item {
-                    OutlinedTextField(
-                        value = element.content,
-                        onValueChange = { value -> state.updateSelected { it.copy(content = value.take(120)) } },
-                        label = { Text(tr("Contenido", "Content")) },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true,
+                        MainTool.STICKERS -> StickersPanel(
+                            stickers = assets.stickers,
+                            onPick = { asset -> if (state.addSticker(asset) == null) notice = fullNotice },
+                            onClose = { mainTool = null },
+                        )
+                        MainTool.LAYERS -> LayersPanel(
+                            state = state,
+                            onSelect = state::select,
+                            onOpenFrames = { mainTool = MainTool.FRAMES },
+                            onClose = { mainTool = null },
+                        )
+                        null -> Unit
+                    }
+                    if (mainTool != null) HorizontalDivider(color = EditorColors.Separator, thickness = 0.5.dp)
+                    MainToolbar(
+                        active = mainTool,
+                        onTool = { tool -> mainTool = if (mainTool == tool) null else tool },
+                        onText = ::startNewText,
                     )
                 }
-                item {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                        items(assets.fonts, key = { it.id }) { font ->
-                            FilterChip(
-                                selected = element.font == font.id,
-                                onClick = { state.updateSelected { it.copy(font = font.id) } },
-                                label = { Text(font.label, fontFamily = assetFontFamily(font.id)) },
-                            )
-                        }
-                    }
+            }
+        }
+
+        notice?.let { message ->
+            Text(
+                message,
+                color = Color.White,
+                fontSize = 14.sp,
+                modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 64.dp, start = 24.dp, end = 24.dp)
+                    .background(Color(0xE6303034), RoundedCornerShape(14.dp)).padding(horizontal = 16.dp, vertical = 10.dp),
+            )
+        }
+
+        textDraft?.let { draft ->
+            TextEntryOverlay(
+                draft = draft,
+                fonts = assets.fonts,
+                onChange = { textDraft = it },
+                onCancel = { textDraft = null },
+                onDone = { finishText(draft) },
+            )
+        }
+
+        if (confirmDiscard) {
+            AlertDialog(
+                onDismissRequest = { confirmDiscard = false },
+                title = { Text(tr("¿Descartar los cambios del diseño?", "Discard design changes?")) },
+                text = { Text(tr("El marco, los textos y los stickers vuelven a como estaban al abrir el editor.", "The frame, text and stickers go back to how they were.")) },
+                confirmButton = {
+                    TextButton(onClick = {
+                        confirmDiscard = false
+                        latestChange(state.initialTemplate)
+                        onClose()
+                    }) { Text(tr("Descartar", "Discard"), color = EditorColors.Danger) }
+                },
+                dismissButton = { TextButton(onClick = { confirmDiscard = false }) { Text(tr("Seguir editando", "Keep editing")) } },
+            )
+        }
+    }
+}
+
+@Composable
+private fun EditorTopBar(
+    canUndo: Boolean,
+    canRedo: Boolean,
+    backdrop: CanvasBackdrop,
+    onClose: () -> Unit,
+    onUndo: () -> Unit,
+    onRedo: () -> Unit,
+    onToggleBackdrop: () -> Unit,
+    onDone: () -> Unit,
+) {
+    Box(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 6.dp)) {
+        Row(Modifier.align(Alignment.CenterStart), verticalAlignment = Alignment.CenterVertically) {
+            TopIcon(Icons.Default.Close, tr("Cerrar sin guardar", "Close without saving"), onClick = onClose)
+        }
+        Row(Modifier.align(Alignment.Center), verticalAlignment = Alignment.CenterVertically) {
+            TopIcon(Icons.AutoMirrored.Filled.Undo, tr("Deshacer", "Undo"), enabled = canUndo, onClick = onUndo)
+            TopIcon(Icons.AutoMirrored.Filled.Redo, tr("Rehacer", "Redo"), enabled = canRedo, onClick = onRedo)
+        }
+        Row(Modifier.align(Alignment.CenterEnd), verticalAlignment = Alignment.CenterVertically) {
+            TopIcon(
+                if (backdrop == CanvasBackdrop.DARK) Icons.Default.LightMode else Icons.Default.DarkMode,
+                if (backdrop == CanvasBackdrop.DARK) tr("Probar sobre fondo claro", "Preview on light") else tr("Probar sobre fondo oscuro", "Preview on dark"),
+                onClick = onToggleBackdrop,
+            )
+            Box(
+                Modifier.padding(start = 4.dp).heightIn(min = 36.dp).clip(RoundedCornerShape(18.dp)).background(EditorColors.AccentFill)
+                    .pressable(onClick = onDone).padding(horizontal = 18.dp, vertical = 8.dp),
+                contentAlignment = Alignment.Center,
+            ) { Text(tr("Listo", "Done"), color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
+        }
+    }
+}
+
+@Composable
+private fun TopIcon(icon: ImageVector, label: String, enabled: Boolean = true, onClick: () -> Unit) {
+    Box(
+        Modifier.size(44.dp).clip(CircleShape).pressable(enabled = enabled, onClickLabel = label, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, label, tint = if (enabled) EditorColors.Text else EditorColors.Muted.copy(alpha = 0.35f))
+    }
+}
+
+@Composable
+private fun MainToolbar(active: MainTool?, onTool: (MainTool) -> Unit, onText: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+        EditorToolButton(tr("Marcos", "Frames"), Icons.Default.FilterFrames, { onTool(MainTool.FRAMES) }, active = active == MainTool.FRAMES)
+        EditorToolButton(tr("Texto", "Text"), Icons.Default.TextFields, onText)
+        EditorToolButton("Stickers", Icons.Default.EmojiEmotions, { onTool(MainTool.STICKERS) }, active = active == MainTool.STICKERS)
+        EditorToolButton(tr("Capas", "Layers"), Icons.Default.Layers, { onTool(MainTool.LAYERS) }, active = active == MainTool.LAYERS)
+    }
+}
+
+@Composable
+private fun ElementToolbar(
+    element: OverlayElement,
+    active: ElementTool?,
+    canReorder: Boolean,
+    onDeselect: () -> Unit,
+    onTool: (ElementTool) -> Unit,
+) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            Modifier.padding(start = 8.dp).size(48.dp).clip(CircleShape).background(EditorColors.Raised)
+                .pressable(onClickLabel = tr("Terminar de editar", "Finish editing"), onClick = onDeselect),
+            contentAlignment = Alignment.Center,
+        ) { Icon(Icons.Default.Check, tr("Terminar de editar", "Finish editing"), tint = EditorColors.Text) }
+        Spacer(Modifier.width(4.dp))
+        LazyRow(contentPadding = PaddingValues(end = 8.dp)) {
+            items(if (element.isText) TEXT_TOOLS else STICKER_TOOLS, key = { it.name }) { tool ->
+                val (label, icon) = toolLabel(tool)
+                EditorToolButton(
+                    label = label,
+                    icon = icon,
+                    onClick = { onTool(tool) },
+                    active = tool == active || (tool == ElementTool.SHADOW && element.shadow) || (tool == ElementTool.FLIP && element.flipX),
+                    destructive = tool == ElementTool.DELETE,
+                    enabled = tool != ElementTool.LAYER || canReorder,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun toolLabel(tool: ElementTool): Pair<String, ImageVector> = when (tool) {
+    ElementTool.EDIT -> tr("Editar", "Edit") to Icons.Default.Edit
+    ElementTool.FONT -> tr("Fuente", "Font") to Icons.Default.FontDownload
+    ElementTool.COLOR -> "Color" to Icons.Default.FormatColorText
+    ElementTool.STROKE -> tr("Contorno", "Outline") to Icons.Default.BorderColor
+    ElementTool.BACKGROUND -> tr("Fondo", "Background") to Icons.Default.FormatColorFill
+    ElementTool.SHADOW -> tr("Sombra", "Shadow") to Icons.Default.BlurOn
+    ElementTool.FORMAT -> tr("Formato", "Format") to Icons.Default.FormatAlignCenter
+    ElementTool.ADJUST -> tr("Ajustar", "Adjust") to Icons.Default.Tune
+    ElementTool.FLIP -> tr("Voltear", "Flip") to Icons.Default.Flip
+    ElementTool.OPACITY -> tr("Opacidad", "Opacity") to Icons.Default.Opacity
+    ElementTool.LAYER -> tr("Orden", "Order") to Icons.Default.FlipToFront
+    ElementTool.DUPLICATE -> tr("Duplicar", "Duplicate") to Icons.Default.ContentCopy
+    ElementTool.DELETE -> tr("Eliminar", "Delete") to Icons.Default.DeleteOutline
+}
+
+@Composable
+private fun ElementToolPanel(tool: ElementTool, element: OverlayElement, state: DesignEditorState, fonts: List<com.cabina360.operator.data.video.OverlayAsset>) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        when (tool) {
+            ElementTool.FONT -> FontStrip(fonts, element.font) { font -> state.updateSelected { it.copy(font = font) } }
+            ElementTool.COLOR -> ColorRow(
+                selected = element.color,
+                onPick = { color -> state.updateSelected { it.copy(color = color) } },
+                onPreview = { color -> state.previewSelected { it.copy(color = color) } },
+                onPreviewFinished = state::commitPreview,
+            )
+            ElementTool.STROKE -> {
+                ColorRow(
+                    selected = element.strokeColor.takeIf { element.strokeWidth > 0f },
+                    onPick = { color -> state.updateSelected { it.copy(strokeColor = color, strokeWidth = if (it.strokeWidth > 0f) it.strokeWidth else DEFAULT_STROKE) } },
+                    onPreview = { color -> state.previewSelected { it.copy(strokeColor = color, strokeWidth = if (it.strokeWidth > 0f) it.strokeWidth else DEFAULT_STROKE) } },
+                    onPreviewFinished = state::commitPreview,
+                    noneLabel = tr("Sin contorno", "No outline"),
+                    onNone = { state.updateSelected { it.copy(strokeWidth = 0f) } },
+                )
+                if (element.strokeWidth > 0f) {
+                    EditorSlider(
+                        tr("Grosor", "Width"), "${(element.strokeWidth / OverlayElement.MAX_STROKE * 100).roundToInt()} %",
+                        element.strokeWidth, 0.01f..OverlayElement.MAX_STROKE,
+                        onValueChange = { value -> state.previewSelected { it.copy(strokeWidth = value) } },
+                        onValueChangeFinished = state::commitPreview,
+                    )
                 }
-                item { EditorSlider(tr("Tamaño", "Size"), element.fontSize, 20f..180f, "${element.fontSize.toInt()}") { value -> state.updateSelected { it.copy(fontSize = value) } } }
-                item { ColorTools(element.color) { color -> state.updateSelected { it.copy(color = color) } } }
-                item {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("LEFT" to "Izq.", "CENTER" to "Centro", "RIGHT" to "Der.").forEach { (value, label) ->
-                            FilterChip(element.alignment == value, { state.updateSelected { it.copy(alignment = value) } }, { Text(label) })
-                        }
-                    }
-                }
-            } else {
-                item { EditorSlider(tr("Tamaño", "Size"), element.scale, 0.2f..4f, "${(element.scale * 100).toInt()}%") { value -> state.updateSelected { it.copy(scale = value) } } }
-                item { EditorSlider(tr("Rotación", "Rotation"), element.rotation, -180f..180f, "${element.rotation.toInt()}°") { value -> state.updateSelected { it.copy(rotation = value) } } }
             }
+            ElementTool.BACKGROUND -> ColorRow(
+                selected = element.backgroundColor.ifEmpty { null },
+                onPick = { color -> state.updateSelected { it.copy(backgroundColor = color) } },
+                onPreview = { color -> state.previewSelected { it.copy(backgroundColor = color) } },
+                onPreviewFinished = state::commitPreview,
+                noneLabel = tr("Sin fondo", "No background"),
+                onNone = { state.updateSelected { it.copy(backgroundColor = "") } },
+            )
+            ElementTool.FORMAT -> {
+                AlignmentRow(element.alignment) { value -> state.updateSelected { it.copy(alignment = value) } }
+                EditorSlider(
+                    tr("Tamaño", "Size"), "${element.fontSize.roundToInt()}",
+                    element.fontSize, 20f..180f,
+                    onValueChange = { value -> state.previewSelected { it.copy(fontSize = value) } },
+                    onValueChangeFinished = state::commitPreview,
+                )
+                EditorSlider(
+                    tr("Espaciado", "Spacing"), "${(element.letterSpacing * 100).roundToInt()}",
+                    element.letterSpacing, OverlayElement.MIN_LETTER_SPACING..OverlayElement.MAX_LETTER_SPACING,
+                    onValueChange = { value -> state.previewSelected { it.copy(letterSpacing = value) } },
+                    onValueChangeFinished = state::commitPreview,
+                )
+            }
+            ElementTool.ADJUST -> {
+                EditorSlider(
+                    tr("Tamaño", "Size"), percent(element.scale),
+                    element.scale, OverlayElement.MIN_SCALE..OverlayElement.MAX_SCALE,
+                    onValueChange = { value -> state.previewSelected { it.copy(scale = value) } },
+                    onValueChangeFinished = state::commitPreview,
+                )
+                EditorSlider(
+                    tr("Giro", "Rotation"), "${element.rotation.roundToInt()}°",
+                    element.rotation, -180f..180f,
+                    onValueChange = { value -> state.previewSelected { it.copy(rotation = snapAngle(value)) } },
+                    onValueChangeFinished = state::commitPreview,
+                )
+            }
+            ElementTool.OPACITY -> EditorSlider(
+                tr("Opacidad", "Opacity"), percent(element.opacity),
+                element.opacity, OverlayElement.MIN_OPACITY..1f,
+                onValueChange = { value -> state.previewSelected { it.copy(opacity = value) } },
+                onValueChangeFinished = state::commitPreview,
+            )
+            ElementTool.LAYER -> Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                PanelButton(tr("Traer al frente", "Bring forward"), Icons.Default.FlipToFront, state.canBringForward, state::bringForward, Modifier.weight(1f))
+                PanelButton(tr("Enviar atrás", "Send backward"), Icons.Default.FlipToBack, state.canSendBackward, state::sendBackward, Modifier.weight(1f))
+            }
+            else -> Unit
         }
     }
 }
 
 @Composable
-private fun EditorSlider(label: String, value: Float, range: ClosedFloatingPointRange<Float>, shown: String, onValue: (Float) -> Unit) {
-    Column {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text(label); Text(shown, color = MaterialTheme.colorScheme.primary) }
-        Slider(value, onValue, valueRange = range)
-    }
-}
-
-@Composable
-private fun ColorTools(selected: String, onColor: (String) -> Unit) {
-    Row(horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
-        listOf("#FFFFFF", "#171717", "#FF3B30", "#1677FF", "#FFD60A", "#22A447", "#FF4FA3").forEach { hex ->
-            Surface(
-                onClick = { onColor(hex) },
-                modifier = Modifier.size(34.dp),
-                shape = RoundedCornerShape(50),
-                color = safeColor(hex),
-                border = androidx.compose.foundation.BorderStroke(if (selected == hex) 3.dp else 1.dp, if (selected == hex) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline),
-            ) {}
-        }
-    }
-}
-
-@Composable
-private fun StickerSelector(assets: DesignAssets, onClose: () -> Unit, onSticker: (String) -> Unit) {
-    Surface(shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp), tonalElevation = 4.dp) {
-        Column(Modifier.fillMaxWidth().height(250.dp).padding(14.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(tr("Stickers incluidos", "Included stickers"), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                TextButton(onClose) { Text(tr("Cerrar", "Close")) }
-            }
-            LazyVerticalGrid(GridCells.Fixed(4), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(assets.stickers, key = { it.id }) { sticker ->
-                    Surface(onClick = { onSticker(sticker.id) }, shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
-                        Column(Modifier.padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            sticker.path?.let { AssetImage(it, Modifier.size(54.dp)) }
-                            Text(sticker.label, style = MaterialTheme.typography.labelSmall, maxLines = 1)
-                        }
-                    }
-                }
+private fun AlignmentRow(selected: String, onSelect: (String) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(tr("Alinear", "Align"), color = EditorColors.Text, fontSize = 14.sp, modifier = Modifier.width(84.dp))
+        Row(Modifier.clip(RoundedCornerShape(10.dp)).background(EditorColors.Raised).padding(2.dp)) {
+            listOf(
+                Triple("LEFT", Icons.AutoMirrored.Filled.FormatAlignLeft, tr("Izquierda", "Left")),
+                Triple("CENTER", Icons.Default.FormatAlignCenter, tr("Centro", "Center")),
+                Triple("RIGHT", Icons.AutoMirrored.Filled.FormatAlignRight, tr("Derecha", "Right")),
+            ).forEach { (value, icon, label) ->
+                val active = value == selected
+                Box(
+                    Modifier.size(width = 56.dp, height = 40.dp).clip(RoundedCornerShape(8.dp))
+                        .background(if (active) EditorColors.Separator else Color.Transparent)
+                        .pressable(role = Role.RadioButton, onClickLabel = label, onClick = { onSelect(value) })
+                        .semantics { this.selected = active },
+                    contentAlignment = Alignment.Center,
+                ) { Icon(icon, label, tint = if (active) EditorColors.Text else EditorColors.Muted) }
             }
         }
+        Spacer(Modifier.weight(1f))
+        Text(tr("Se nota con 2 o 3 renglones", "Visible with 2–3 lines"), color = EditorColors.Muted, fontSize = 11.sp)
     }
 }
 
 @Composable
-private fun FrameSelector(assets: DesignAssets, selected: String, onClose: () -> Unit, onFrame: (String) -> Unit) {
-    Surface(shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp), tonalElevation = 4.dp) {
-        Column(Modifier.fillMaxWidth().height(190.dp).padding(14.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(tr("Marcos", "Frames"), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                TextButton(onClose) { Text(tr("Cerrar", "Close")) }
-            }
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                items(assets.frames, key = { it.id }) { frame ->
-                    Surface(
-                        onClick = { onFrame(frame.id) },
-                        modifier = Modifier.size(width = 90.dp, height = 105.dp),
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant,
-                        border = if (selected == frame.id) androidx.compose.foundation.BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
-                    ) {
-                        Box(Modifier.fillMaxSize().padding(6.dp), contentAlignment = Alignment.Center) {
-                            FramePreview(frame.id)
-                            Text(frame.label, style = MaterialTheme.typography.labelSmall, modifier = Modifier.align(Alignment.BottomCenter))
-                        }
-                    }
-                }
-            }
-        }
+private fun PanelButton(label: String, icon: ImageVector, enabled: Boolean, onClick: () -> Unit, modifier: Modifier) {
+    Row(
+        modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp)).background(EditorColors.Raised)
+            .pressable(enabled = enabled, onClick = onClick).padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+    ) {
+        val tint = if (enabled) EditorColors.Text else EditorColors.Muted.copy(alpha = 0.4f)
+        Icon(icon, null, tint = tint, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(label, color = tint, fontSize = 14.sp)
     }
 }
 
-@Composable
-private fun FramePreview(asset: String) {
-    if (asset == "NONE") return
-    AssetImage("design/frames/$asset", Modifier.fillMaxSize(), ContentScale.FillBounds)
-}
+private const val DEFAULT_STROKE = 0.06f
 
-private fun Float?.orZero() = this ?: 0f
-private fun safeColor(value: String) = runCatching { Color(AndroidColor.parseColor(value)) }.getOrDefault(Color.White)
-@Composable
-private fun assetFontFamily(id: String): FontFamily {
-    val context = LocalContext.current
-    return remember(id) {
-        when (id) {
-            "SERIF" -> FontFamily.Serif
-            "MONOSPACE" -> FontFamily.Monospace
-            "CURSIVE" -> FontFamily.Cursive
-            "SANS", "CONDENSED" -> FontFamily.SansSerif
-            else -> runCatching {
-                FontFamily(Typeface.createFromAsset(context.assets, "design/fonts/$id"))
-            }.getOrDefault(FontFamily.SansSerif)
-        }
-    }
-}
-
-@Composable
-private fun StickerImage(asset: String, width: androidx.compose.ui.unit.Dp) {
-    AssetImage("design/stickers/$asset", Modifier.width(width))
-}
-
-@Composable
-private fun AssetImage(path: String, modifier: Modifier, contentScale: ContentScale = ContentScale.Fit) {
-    val context = LocalContext.current
-    val bitmap: ImageBitmap? = remember(path) {
-        runCatching { context.assets.open(path).use { BitmapFactory.decodeStream(it).asImageBitmap() } }.getOrNull()
-    }
-    bitmap?.let {
-        Image(bitmap = it, contentDescription = null, modifier = modifier.aspectRatio(it.width.toFloat() / it.height), contentScale = contentScale)
-    }
+/** El control de giro se "pega" a 0°, ±90° y ±180° como al girar con los dedos. */
+private fun snapAngle(value: Float): Float {
+    val nearest = listOf(-180f, -90f, 0f, 90f, 180f).minBy { kotlin.math.abs(it - value) }
+    return if (kotlin.math.abs(nearest - value) < 4f) nearest else value
 }

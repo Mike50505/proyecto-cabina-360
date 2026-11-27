@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import com.cabina360.operator.data.security.KioskPin
 
 private val Context.dataStore by preferencesDataStore("operator_preferences")
 
@@ -23,6 +24,21 @@ class OperatorPreferences(private val context: Context) {
     }
     val kioskMode: Flow<Boolean> = context.dataStore.data.map { values ->
         values[KIOSK_MODE] ?: false
+    }
+    val kioskWelcomeMessage: Flow<String> = context.dataStore.data.map { values ->
+        values[KIOSK_WELCOME_MESSAGE] ?: DEFAULT_KIOSK_WELCOME_MESSAGE
+    }
+
+    /** Hash del PIN que protege la salida del kiosco (null si no se ha configurado). */
+    val kioskPinHash: Flow<String?> = context.dataStore.data.map { values -> values[KIOSK_PIN_HASH] }
+
+    suspend fun setKioskPin(pin: String) {
+        val hash = KioskPin.hash(pin)
+        context.dataStore.edit { it[KIOSK_PIN_HASH] = hash }
+    }
+
+    suspend fun clearKioskPin() {
+        context.dataStore.edit { it.remove(KIOSK_PIN_HASH) }
     }
 
     suspend fun setUploadOnMobileData(enabled: Boolean) {
@@ -43,10 +59,17 @@ class OperatorPreferences(private val context: Context) {
         context.dataStore.edit { it[KIOSK_MODE] = enabled }
     }
 
+    suspend fun setKioskWelcomeMessage(message: String) {
+        context.dataStore.edit { it[KIOSK_WELCOME_MESSAGE] = message.trim().take(140) }
+    }
+
     private companion object {
         val UPLOAD_ON_MOBILE = booleanPreferencesKey("upload_on_mobile_data")
         val LOCAL_RETENTION_DAYS = intPreferencesKey("local_retention_days")
         val LANGUAGE = stringPreferencesKey("language")
         val KIOSK_MODE = booleanPreferencesKey("kiosk_mode")
+        val KIOSK_WELCOME_MESSAGE = stringPreferencesKey("kiosk_welcome_message")
+        val KIOSK_PIN_HASH = stringPreferencesKey("kiosk_pin_hash")
+        const val DEFAULT_KIOSK_WELCOME_MESSAGE = "Escanea el código para ver y descargar tu video."
     }
 }

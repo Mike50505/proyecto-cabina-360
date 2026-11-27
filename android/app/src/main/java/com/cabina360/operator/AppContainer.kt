@@ -17,6 +17,7 @@ import com.cabina360.operator.data.video.BrandingAssetStore
 import com.cabina360.operator.data.video.AudioAssetStore
 import com.cabina360.operator.data.templates.EventTemplateStore
 import com.cabina360.operator.data.presets.RecordingPresetRepository
+import com.cabina360.operator.data.motion.MotionDetectionService
 
 class AppContainer(context: Context) {
     private val database = Room.databaseBuilder(
@@ -45,6 +46,7 @@ class AppContainer(context: Context) {
     )
     val subscriptionRepository = DefaultSubscriptionRepository(api)
     val preferences = OperatorPreferences(context)
+    val motionDetectionService = MotionDetectionService(context)
     val syncRepository = SyncRepository(
         api,
         database.videoDao(),

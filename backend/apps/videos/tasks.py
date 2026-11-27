@@ -7,6 +7,7 @@ from django.db.models import Q
 from django.utils import timezone
 
 from apps.events.models import ReservedVideoToken
+from apps.storage.service import StorageService
 
 from .models import Video
 from .processing import process_video_file
@@ -37,12 +38,26 @@ def prepare_public_video(self, video_id: str) -> str:
     try:
         processed = process_video_file(video)
     except Exception:
-        Video.objects.filter(pk=video_id).update(status=Video.Status.FAILED)
+        Video.objects.filter(pk=video_id, status=Video.Status.PROCESSING).update(
+            status=Video.Status.FAILED, updated_at=timezone.now()
+        )
         logger.exception("video_processing_failed", extra={"metadata": {"video_id": video_id}})
         raise
 
     with transaction.atomic():
         video = Video.objects.select_for_update().select_related("token_reservation").get(pk=video_id)
+        if video.status != Video.Status.PROCESSING:
+            # Se borró o expiró mientras ffmpeg trabajaba: no se publica y se eliminan
+            # los archivos recién generados (antes el video "revivía" como READY).
+            leftovers = {processed.thumbnail_storage_key}
+            if processed.storage_key and processed.storage_key not in {video.original_storage_key, ""}:
+                leftovers.add(processed.storage_key)
+            transaction.on_commit(lambda: StorageService().delete_many(leftovers))
+            logger.info(
+                "video_processing_discarded",
+                extra={"metadata": {"video_id": video_id, "status": video.status}},
+            )
+            return video.status
         video.duration_ms = processed.duration_ms
         video.thumbnail_storage_key = processed.thumbnail_storage_key
         if processed.storage_key:

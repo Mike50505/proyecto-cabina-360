@@ -1,6 +1,15 @@
 from rest_framework import serializers
 
 from .models import Plan, Subscription
+from .services import events_this_month, storage_usage_bytes
+
+
+def usage_for(operator) -> dict:
+    return {
+        "events_this_month": events_this_month(operator),
+        "storage_bytes": storage_usage_bytes(operator),
+        "active_devices": operator.devices.filter(is_active=True).count(),
+    }
 
 
 class PlanSerializer(serializers.ModelSerializer):
@@ -39,9 +48,6 @@ class SubscriptionSerializer(serializers.ModelSerializer):
         )
 
     def get_usage(self, obj):
-        return {
-            "events_this_month": 0,
-            "storage_bytes": 0,
-            "active_devices": obj.operator.devices.filter(is_active=True).count(),
-        }
+        # Antes devolvía siempre 0 en eventos y almacenamiento.
+        return usage_for(obj.operator)
 

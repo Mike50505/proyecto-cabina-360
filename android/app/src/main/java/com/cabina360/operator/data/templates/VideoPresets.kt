@@ -11,13 +11,12 @@ data class VideoPreset(
     val durationSeconds: Int,
     val effectMode: String,
     val countdownSeconds: Int,
-    val bitrateMbps: Int,
 ) {
+    /** Cambia ritmo y efecto; la cámara, los fps y la calidad del evento se conservan. */
     fun applyTo(draft: EventSetupDraft): EventSetupDraft = draft.copy(
         durationSeconds = durationSeconds,
         effectMode = effectMode,
         countdownSeconds = countdownSeconds,
-        bitrateMbps = bitrateMbps,
     )
 }
 
@@ -31,7 +30,6 @@ val builtInVideoPresets = listOf(
         durationSeconds = 9,
         effectMode = "NORMAL_SLOW_REVERSE",
         countdownSeconds = 3,
-        bitrateMbps = 12,
     ),
     VideoPreset(
         id = "slow-motion",
@@ -42,7 +40,6 @@ val builtInVideoPresets = listOf(
         durationSeconds = 8,
         effectMode = "SLOW_MOTION",
         countdownSeconds = 2,
-        bitrateMbps = 14,
     ),
     VideoPreset(
         id = "party-boomerang",
@@ -53,6 +50,5 @@ val builtInVideoPresets = listOf(
         durationSeconds = 6,
         effectMode = "BOOMERANG",
         countdownSeconds = 2,
-        bitrateMbps = 12,
     ),
 )

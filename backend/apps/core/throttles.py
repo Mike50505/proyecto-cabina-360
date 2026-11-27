@@ -20,6 +20,16 @@ class LoginRateThrottle(ScopedClientThrottle):
     scope = "login"
 
 
+class RefreshRateThrottle(ScopedClientThrottle):
+    """Separado del login: varios dispositivos de un salón comparten la IP pública."""
+
+    scope = "refresh"
+
+
+class AdminLoginRateThrottle(ScopedClientThrottle):
+    scope = "admin_login"
+
+
 class EventMutationRateThrottle(ScopedClientThrottle):
     scope = "event_mutation"
 

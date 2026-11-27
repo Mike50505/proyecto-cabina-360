@@ -1,17 +1,27 @@
 {% extends "public_gallery/base.html" %}
+{% load static %}
 {% block title %}Tu video · {{ event.name }}{% endblock %}
 {% block content %}
-<section class="card">
-  <div class="eyebrow">{{ event.name }}</div>
-  <h1>Tu video está listo</h1>
-  <p>Reprodúcelo aquí o guárdalo en tu dispositivo.</p>
+<a class="back" href="{% url 'public-event' event.public_token %}"><svg class="icon" aria-hidden="true"><use href="#i-back"/></svg>Todos los videos</a>
+<article class="video-layout{% if event.settings.orientation == 'LANDSCAPE' %} is-landscape{% endif %}">
   <video class="player" controls playsinline preload="metadata" poster="{% url 'public-video-thumbnail' video.public_token %}">
     <source src="{% url 'public-video-stream' video.public_token %}" type="{{ video.mime_type }}">
-    Tu navegador no puede reproducir este video.
+    Tu navegador no puede reproducir este video. <a href="{% url 'public-video-download' video.public_token %}">Descárgalo aquí</a>.
   </video>
-  <div class="actions">
-    <a class="button" href="{% url 'public-video-download' video.public_token %}">Descargar video</a>
-    <a class="button secondary" href="{% url 'public-event' event.public_token %}">Ver galería</a>
+  <div class="video-info">
+    <span class="eyebrow">{{ event.name }}</span>
+    <h1>Tu video está listo</h1>
+    <p class="lead">Reprodúcelo aquí, guárdalo en tu teléfono o compártelo con quien quieras.</p>
+    <div class="actions">
+      <a class="button cta" href="{% url 'public-video-download' video.public_token %}" download><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg>Descargar video</a>
+      <button class="button secondary" type="button" id="share-button" hidden><svg class="icon" aria-hidden="true"><use href="#i-share"/></svg>Compartir</button>
+    </div>
+    <p class="status" id="share-status" role="status" aria-live="polite"></p>
+    <p class="notice"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg><span>En iPhone el video se guarda en la app <strong>Archivos</strong>; desde ahí puedes pasarlo a Fotos.</span></p>
+    {% if event.retention_until %}<p class="notice"><svg class="icon" aria-hidden="true"><use href="#i-clock"/></svg><span>Disponible hasta el {{ event.retention_until|date:"j \d\e F \d\e Y"|lower }}. Descárgalo antes de esa fecha.</span></p>{% endif %}
   </div>
-</section>
+</article>
+{% endblock %}
+{% block scripts %}
+<script src="{% static 'js/share.js' %}" defer></script>
 {% endblock %}

@@ -28,6 +28,11 @@ class StorageService:
         )
 
     @staticmethod
+    def incoming_part_key(upload_id, token: str) -> str:
+        """Destino temporal mientras llega una parte (fuera de cualquier bloqueo)."""
+        return str(PurePosixPath("temporary", str(upload_id), "incoming", token))
+
+    @staticmethod
     def video_key(operator_id, event_id, video_id) -> str:
         return str(
             PurePosixPath(

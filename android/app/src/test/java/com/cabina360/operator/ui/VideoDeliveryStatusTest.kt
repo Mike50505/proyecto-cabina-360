@@ -30,6 +30,18 @@ class VideoDeliveryStatusTest {
         )
     }
 
+    @Test
+    fun `processed take waits for the operator before uploading`() {
+        assertEquals(
+            VideoDeliveryStage.REVIEW,
+            video(uploadState = "AWAITING_APPROVAL", processingState = "COMPLETED").deliveryStatus().stage,
+        )
+        assertEquals(
+            VideoDeliveryStage.PROCESSING,
+            video(uploadState = "AWAITING_APPROVAL", processingState = "PROCESSING").deliveryStatus().stage,
+        )
+    }
+
     private fun video(
         uploadState: String,
         status: String = "SAVED",

@@ -1,14 +1,24 @@
 {$CADDY_SITE_ADDRESS::80} {
     encode zstd gzip
 
+    # Ninguna petición legítima supera una parte de subida (8 MB por defecto) o un logo (5 MB).
+    # Sin este límite, un cuerpo enorme llegaba hasta Django y se escribía en /tmp.
+    request_body {
+        max_size {$CADDY_MAX_BODY_SIZE:20MB}
+    }
+
     handle /static/* {
         root * /srv/static
+        @hashed path_regexp \.[0-9a-f]{12}\.[a-z0-9]+$
+        header @hashed Cache-Control "public, max-age=31536000, immutable"
+        header ?Cache-Control "public, max-age=3600"
         file_server
     }
 
     handle {
         reverse_proxy backend:8000 {
-            health_uri /api/v1/health/
+            # Liveness: un disco casi lleno ya no saca de servicio a todo el sitio.
+            health_uri /api/v1/health/live/
             health_interval 30s
             health_timeout 5s
             health_headers {
@@ -30,7 +40,10 @@
 
     header {
         X-Content-Type-Options nosniff
+        X-Frame-Options DENY
         Referrer-Policy strict-origin-when-cross-origin
+        Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+        Strict-Transport-Security "max-age=31536000; includeSubDomains"
         -Server
     }
 }

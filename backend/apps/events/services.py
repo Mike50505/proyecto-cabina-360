@@ -5,7 +5,11 @@ from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 
 from apps.operators.models import Operator
-from apps.subscriptions.services import current_subscription, require_active_subscription
+from apps.subscriptions.services import (
+    current_subscription,
+    events_this_month,
+    require_active_subscription,
+)
 
 from .models import Event, ReservedVideoToken
 
@@ -28,10 +32,7 @@ def reserve_video_tokens(event: Event, quantity: int) -> list[ReservedVideoToken
 def create_event(*, operator: Operator, validated_data: dict, token_pool_size: int) -> Event:
     locked_operator = Operator.objects.select_for_update().get(pk=operator.pk)
     subscription = require_active_subscription(locked_operator)
-    now = timezone.now()
-    month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
-    events_this_month = locked_operator.events.filter(created_at__gte=month_start).count()
-    if events_this_month >= subscription.plan.max_events_per_month:
+    if events_this_month(locked_operator) >= subscription.plan.max_events_per_month:
         raise ValidationError(
             {"event": "Tu plan alcanzó el límite mensual de eventos."},
             code="event_limit_reached",

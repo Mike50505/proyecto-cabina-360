@@ -99,6 +99,14 @@ prueba específica en Docker. Android vuelve a consultar el estado remoto despu�
 la subida y muestra pendiente, subiendo, procesando, listo o expirado; cuando está
 listo ofrece QR individual, apertura del enlace público y la acción Compartir.
 
+El modo kiosco ya puede abrirse desde el panel de un evento en otro dispositivo con
+sesión del mismo operador. Consulta el estado remoto cada tres segundos, muestra el
+QR más reciente y permite recuperar los QR listos recientes. También expone progreso
+de carga, reconexión automática, mensaje de bienvenida por dispositivo y fijación de
+pantalla de Android. En dispositivos sin administración empresarial, Android usa
+Fijar pantalla y el usuario puede salir con el gesto del sistema; el bloqueo estricto
+requiere que un administrador del dispositivo permita la app en Lock Task.
+
 - Miniaturas con Celery y FFmpeg/ffprobe.
 - Galería mobile-first, QR y página individual.
 - Reproducción Range y descarga autorizada a través de Caddy.
@@ -145,7 +153,8 @@ que divide la captura entre ritmo normal y cámara lenta y agrega la reversa del
 resultado. La creación usa un asistente separado para identidad, video y diseño;
 el panel del evento permite volver a editar las tres etapas. CameraX aplica lente,
 720p/1080p, temporizador y bitrate, con respaldo a la cámara principal si no existe
-gran angular. El editor ofrece texto posicionable con tamaño, fuente y color,
+gran angular. El modo 360 permite iniciar la cuenta regresiva al detectar un giro
+sostenido del dispositivo; el botón manual sigue disponible. El editor ofrece texto posicionable con tamaño, fuente y color,
 stickers posicionables y escalables, marcos y vista previa. El configurador inicial
 de diseño fue reemplazado por un canvas táctil 9:16 con múltiples elementos,
 arrastre, pinch-to-scale, rotación, snap con guías y respuesta háptica, orden de

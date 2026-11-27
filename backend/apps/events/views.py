@@ -2,6 +2,8 @@ import hashlib
 import re
 
 from django.conf import settings
+from django.core.cache import cache
+from django.db import transaction
 from django.http import FileResponse, HttpResponse, StreamingHttpResponse
 from django.shortcuts import get_object_or_404, render
 from django.utils import timezone
@@ -13,13 +15,14 @@ from rest_framework.parsers import MultiPartParser
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.core.security import client_ip
 from apps.core.throttles import (
     EventMutationRateThrottle,
     PublicMediaRateThrottle,
     PublicPageRateThrottle,
     rate_limited,
 )
-from apps.operators.permissions import IsActiveOperatorMember
+from apps.operators.permissions import IsActiveOperatorMember, IsOperatorOwner
 from apps.operators.services import membership_for_user
 from apps.subscriptions.permissions import HasActiveSubscription
 from apps.storage.service import StorageService
@@ -68,6 +71,8 @@ class EventViewSet(viewsets.ModelViewSet):
             self.action == "branding_asset" and self.request.method == "PUT"
         ):
             permissions.append(HasActiveSubscription())
+        if self.action == "destroy":
+            permissions.append(IsOperatorOwner())
         return permissions
 
     def get_throttles(self):
@@ -160,9 +165,15 @@ class EventViewSet(viewsets.ModelViewSet):
         )
 
     def perform_destroy(self, instance):
-        instance.status = Event.Status.DELETED
+        # PENDING_DELETE: la galería deja de ser pública al instante y la tarea de
+        # retención borra los archivos (antes quedaban en disco para siempre y
+        # seguían contando contra la cuota del plan).
+        instance.status = Event.Status.PENDING_DELETE
         instance.public_access_enabled = False
         instance.save(update_fields=("status", "public_access_enabled", "updated_at"))
+        from .tasks import delete_expired_events
+
+        transaction.on_commit(lambda: delete_expired_events.delay(), robust=True)
 
     @action(detail=True, methods=("post",))
     def start(self, request, id=None):
@@ -252,10 +263,18 @@ def public_event_cover(request, token: str):
     return response
 
 
+ACCESS_DEDUP_SECONDS = 10 * 60
+
+
 def _record_access(request, video: Video, action: str) -> None:
-    forwarded = request.META.get("HTTP_X_FORWARDED_FOR", "").split(",", 1)[0].strip()
-    address = forwarded or request.META.get("REMOTE_ADDR", "")
+    # La primera entrada de X-Forwarded-For la controla el cliente: se usa la que
+    # agregó el último proxy de confianza (misma regla que los límites de DRF).
+    address = client_ip(request)
     digest = hashlib.sha256(f"{settings.SECRET_KEY}:{address}".encode()).hexdigest() if address else ""
+    # Un reproductor pide decenas de rangos por video: se registra un acceso por
+    # visitante, video y acción cada 10 minutos (antes era una fila por petición).
+    if not cache.add(f"video-access:{video.pk}:{action}:{digest[:24]}", 1, ACCESS_DEDUP_SECONDS):
+        return
     PublicVideoAccess.objects.create(
         video=video,
         action=action,

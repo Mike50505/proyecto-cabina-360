@@ -109,13 +109,13 @@ fun MusicTrimModal(
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(32.dp),
-                color = Color(0xFF11151E),
+                color = MaterialTheme.colorScheme.surface,
                 tonalElevation = 8.dp,
             ) {
                 Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(22.dp)) {
                     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                        Text("Escoge el fragmento de música", style = MaterialTheme.typography.headlineMedium, color = Color.White)
-                        Text(fileName, style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.66f), maxLines = 2)
+                        Text(tr("Escoge el fragmento de música", "Choose the music clip"), style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onSurface)
+                        Text(fileName, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
                     }
                     RangeSlider(
                         value = startMs.toFloat()..endMs.toFloat(),
@@ -136,7 +136,7 @@ fun MusicTrimModal(
                     )
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         TimeValue("INICIO", startMs)
-                        Surface(shape = CircleShape, color = Color(0xFF0A58CA), modifier = Modifier.size(66.dp)) {
+                        Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primary, modifier = Modifier.size(66.dp)) {
                             IconButton({
                                 if (player.isPlaying) player.pause()
                                 else {
@@ -152,7 +152,7 @@ fun MusicTrimModal(
                     Text(
                         if (canCoverResult) "Fragmento: ${formatTrimTime(endMs - startMs)} · mínimo ${formatTrimTime(requiredMinimum)}"
                         else "Esta canción es más corta que el resultado (${formatTrimTime(requiredMinimum)}). Elige otra pista.",
-                        color = if (canCoverResult) Color.White.copy(alpha = 0.66f) else MaterialTheme.colorScheme.error,
+                        color = if (canCoverResult) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
                         style = MaterialTheme.typography.bodySmall,
                     )
                     Button(
@@ -162,7 +162,7 @@ fun MusicTrimModal(
                         shape = RoundedCornerShape(32.dp),
                     ) {
                         Icon(Icons.Default.Check, null)
-                        Text("Confirmar selección", Modifier.padding(start = 8.dp))
+                        Text(tr("Confirmar selección", "Confirm selection"), Modifier.padding(start = 8.dp))
                     }
                 }
             }
@@ -173,8 +173,8 @@ fun MusicTrimModal(
 @Composable
 private fun TimeValue(label: String, milliseconds: Long) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(label, style = MaterialTheme.typography.labelLarge, color = Color.White.copy(alpha = 0.55f))
-        Text(formatTrimTime(milliseconds), style = MaterialTheme.typography.titleLarge, color = Color.White)
+        Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(formatTrimTime(milliseconds), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
     }
 }
 

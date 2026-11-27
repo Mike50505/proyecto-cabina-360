@@ -1,4 +1,5 @@
 import os
+import secrets
 from datetime import timedelta
 from pathlib import Path
 
@@ -21,10 +22,12 @@ def env_list(name: str, default: str = "") -> list[str]:
     return [item.strip() for item in env(name, default).split(",") if item.strip()]
 
 
-SECRET_KEY = env(
-    "DJANGO_SECRET_KEY",
-    "development-only-insecure-key-change-before-production-123456789",
-)
+# Sin claves escritas en el código. Si falta la variable, desarrollo y pruebas usan
+# una clave efímera por proceso; production.py exige una clave real.
+SECRET_KEY = os.getenv("DJANGO_SECRET_KEY", "")
+EPHEMERAL_SECRET_KEY = not SECRET_KEY
+if EPHEMERAL_SECRET_KEY:
+    SECRET_KEY = secrets.token_urlsafe(64)
 DEBUG = env_bool("DJANGO_DEBUG", False)
 ALLOWED_HOSTS = env_list("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1")
 CSRF_TRUSTED_ORIGINS = env_list("DJANGO_CSRF_TRUSTED_ORIGINS")
@@ -56,6 +59,7 @@ MIDDLEWARE = [
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
+    "apps.core.middleware.ContentSecurityPolicyMiddleware",
 ]
 
 ROOT_URLCONF = "config.urls"
@@ -82,7 +86,7 @@ DATABASES = {
         "ENGINE": "django.db.backends.postgresql",
         "NAME": env("POSTGRES_DB", "cabina360"),
         "USER": env("POSTGRES_USER", "cabina360"),
-        "PASSWORD": env("POSTGRES_PASSWORD", "cabina360-development"),
+        "PASSWORD": os.getenv("POSTGRES_PASSWORD", ""),
         "HOST": env("POSTGRES_HOST", "localhost"),
         "PORT": env("POSTGRES_PORT", "5432"),
         "CONN_MAX_AGE": int(env("DATABASE_CONN_MAX_AGE", "60")),
@@ -105,6 +109,7 @@ USE_TZ = True
 
 STATIC_URL = "/static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
+STATICFILES_DIRS = [BASE_DIR / "static"]
 MEDIA_ROOT = Path(env("LOCAL_STORAGE_ROOT", str(BASE_DIR / "media")))
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
@@ -120,6 +125,12 @@ UPLOAD_SESSION_HOURS = int(env("UPLOAD_SESSION_HOURS", "48"))
 MIN_FREE_STORAGE_BYTES = int(env("MIN_FREE_STORAGE_BYTES", str(2 * 1024**3)))
 METRICS_TOKEN = env("METRICS_TOKEN", "")
 GOOGLE_WEB_CLIENT_ID = env("GOOGLE_WEB_CLIENT_ID", "")
+ADMIN_URL = env("DJANGO_ADMIN_URL", "admin/").strip("/") + "/"
+LOGIN_FAILURE_LIMIT = int(env("LOGIN_FAILURE_LIMIT", "8"))
+LOGIN_FAILURE_WINDOW_SECONDS = int(env("LOGIN_FAILURE_WINDOW_SECONDS", str(15 * 60)))
+# Un empleado puede descartar ("Repetir") una toma recién subida durante esta ventana;
+# después solo el propietario puede borrar videos.
+VIDEO_RETAKE_WINDOW_SECONDS = int(env("VIDEO_RETAKE_WINDOW_SECONDS", str(30 * 60)))
 EMAIL_BACKEND = env("EMAIL_BACKEND", "django.core.mail.backends.console.EmailBackend")
 DEFAULT_FROM_EMAIL = env("DEFAULT_FROM_EMAIL", "no-reply@cabina360.local")
 EMAIL_HOST = env("EMAIL_HOST", "localhost")
@@ -147,10 +158,12 @@ REST_FRAMEWORK = {
     "EXCEPTION_HANDLER": "apps.core.exceptions.api_exception_handler",
     "DEFAULT_THROTTLE_RATES": {
         "login": env("RATE_LIMIT_LOGIN", "10/minute"),
+        "refresh": env("RATE_LIMIT_REFRESH", "120/minute"),
+        "admin_login": env("RATE_LIMIT_ADMIN_LOGIN", "5/minute"),
         "event_mutation": env("RATE_LIMIT_EVENT_MUTATION", "60/hour"),
         "upload_create": env("RATE_LIMIT_UPLOAD_CREATE", "120/hour"),
-        "public_page": env("RATE_LIMIT_PUBLIC_PAGE", "300/minute"),
-        "public_media": env("RATE_LIMIT_PUBLIC_MEDIA", "1200/minute"),
+        "public_page": env("RATE_LIMIT_PUBLIC_PAGE", "600/minute"),
+        "public_media": env("RATE_LIMIT_PUBLIC_MEDIA", "6000/minute"),
     },
 }
 
@@ -161,7 +174,7 @@ SIMPLE_JWT = {
     "BLACKLIST_AFTER_ROTATION": True,
     "UPDATE_LAST_LOGIN": True,
     "ALGORITHM": "HS256",
-    "SIGNING_KEY": env("JWT_SIGNING_KEY", SECRET_KEY),
+    "SIGNING_KEY": os.getenv("JWT_SIGNING_KEY") or SECRET_KEY,
     "AUTH_HEADER_TYPES": ("Bearer",),
 }
 

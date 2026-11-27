@@ -1,7 +1,5 @@
 package com.cabina360.operator.ui
 
-import android.net.Uri
-import android.graphics.Bitmap
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -14,16 +12,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import com.cabina360.operator.data.remote.EventSettingsDto
-import com.cabina360.operator.data.remote.EventDto
-import com.cabina360.operator.data.remote.EventTypeDto
-import com.cabina360.operator.data.video.AudioLibraryItem
-import com.cabina360.operator.data.templates.EventTemplate
 
 class EventViewModel(private val container: AppContainer, private val eventId: String) : ViewModel() {
-    private val eventRepository = container.eventRepository
     private val syncRepository = container.syncRepository
     val event = container.captureRepository.observeEvent(eventId)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
@@ -31,121 +24,13 @@ class EventViewModel(private val container: AppContainer, private val eventId: S
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val uploads = container.uploadTasks
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
-    private val _savingSettings = MutableStateFlow(false)
-    val savingSettings = _savingSettings.asStateFlow()
-    private val _settingsSaved = MutableStateFlow(false)
-    val settingsSaved = _settingsSaved.asStateFlow()
-    private val _settingsError = MutableStateFlow<String?>(null)
-    val settingsError = _settingsError.asStateFlow()
-    private val _eventDetails = MutableStateFlow<EventDto?>(null)
-    val eventDetails = _eventDetails.asStateFlow()
-    private val _eventTypes = MutableStateFlow<List<EventTypeDto>>(emptyList())
-    val eventTypes = _eventTypes.asStateFlow()
-    private val _importedAudio = MutableStateFlow<Pair<String, String>?>(null)
-    val importedAudio = _importedAudio.asStateFlow()
-    private val _importingAudio = MutableStateFlow(false)
-    val importingAudio = _importingAudio.asStateFlow()
-    private val _audioLibrary = MutableStateFlow<List<AudioLibraryItem>>(emptyList())
-    val audioLibrary = _audioLibrary.asStateFlow()
-    private val _templates = MutableStateFlow<List<EventTemplate>>(emptyList())
-    val templates = _templates.asStateFlow()
-    private val _savingTemplate = MutableStateFlow(false)
-    val savingTemplate = _savingTemplate.asStateFlow()
-    private val _templateMessage = MutableStateFlow<String?>(null)
-    val templateMessage = _templateMessage.asStateFlow()
-    private val _importedCover = MutableStateFlow<String?>(null)
-    val importedCover = _importedCover.asStateFlow()
-    private val _importingCover = MutableStateFlow(false)
-    val importingCover = _importingCover.asStateFlow()
     private val _videoActionId = MutableStateFlow<String?>(null)
     val videoActionId = _videoActionId.asStateFlow()
     private val _videoActionError = MutableStateFlow<String?>(null)
     val videoActionError = _videoActionError.asStateFlow()
 
-    init {
-        viewModelScope.launch {
-            runCatching { eventRepository.details(eventId) }
-                .onSuccess { _eventDetails.value = it }
-                .onFailure { _settingsError.value = it.message ?: "No se pudo cargar el evento." }
-            runCatching { eventRepository.eventTypes() }
-                .onSuccess { _eventTypes.value = it }
-            _audioLibrary.value = container.audioAssetStore.list()
-            _templates.value = container.eventTemplateStore.list()
-        }
-    }
-
     suspend fun refreshVideoStatuses() {
         runCatching { syncRepository.refreshEventStatuses(eventId) }
-    }
-
-    fun update(draft: EventSetupDraft, brandingAssetId: String) = viewModelScope.launch {
-        if (draft.name.isBlank() || draft.typeId.isBlank()) {
-            _settingsError.value = "Completa el nombre y la categoría."
-            return@launch
-        }
-        _savingSettings.value = true
-        _settingsError.value = null
-        runCatching {
-            eventRepository.update(
-                eventId,
-                draft.name,
-                draft.typeId,
-                draft.settings(brandingAssetId),
-            )
-        }
-            .onSuccess { _settingsSaved.value = true }
-            .onFailure { _settingsError.value = it.message ?: "No se pudo actualizar la configuración." }
-        _savingSettings.value = false
-    }
-
-    fun importAudio(uri: Uri) = viewModelScope.launch {
-        _importingAudio.value = true
-        _settingsError.value = null
-        runCatching { container.audioAssetStore.import(uri) }
-            .onSuccess {
-                _importedAudio.value = it.id to it.name
-                _audioLibrary.value = container.audioAssetStore.list()
-            }
-            .onFailure { _settingsError.value = it.message ?: "No se pudo importar el audio." }
-        _importingAudio.value = false
-    }
-
-    fun toggleAudioFavorite(id: String) = viewModelScope.launch {
-        _audioLibrary.value = container.audioAssetStore.toggleFavorite(id)
-    }
-
-    fun importCover(uri: Uri) = importCover { container.brandingAssetStore.import(uri) }
-
-    fun importCover(bitmap: Bitmap) = importCover { container.brandingAssetStore.import(bitmap) }
-
-    private fun importCover(importer: suspend () -> String) = viewModelScope.launch {
-        _importingCover.value = true
-        _settingsError.value = null
-        runCatching { importer() }
-            .onSuccess { _importedCover.value = it }
-            .onFailure { _settingsError.value = it.message ?: "No se pudo importar la portada." }
-        _importingCover.value = false
-    }
-
-    fun saveTemplate(name: String, draft: EventSetupDraft) = viewModelScope.launch {
-        _savingTemplate.value = true
-        _templateMessage.value = null
-        runCatching { container.eventTemplateStore.save(name, draft.settings()) }
-            .onSuccess {
-                _templates.value = it
-                _templateMessage.value = "Plantilla guardada."
-            }
-            .onFailure { _templateMessage.value = it.message ?: "No se pudo guardar la plantilla." }
-        _savingTemplate.value = false
-    }
-
-    fun deleteTemplate(id: String) = viewModelScope.launch {
-        runCatching { container.eventTemplateStore.delete(id) }
-            .onSuccess {
-                _templates.value = it
-                _templateMessage.value = "Plantilla eliminada."
-            }
-            .onFailure { _templateMessage.value = it.message ?: "No se pudo eliminar la plantilla." }
     }
 
     fun approveVideo(videoId: String) = viewModelScope.launch {
@@ -159,14 +44,8 @@ class EventViewModel(private val container: AppContainer, private val eventId: S
     fun deleteVideo(video: com.cabina360.operator.data.local.LocalVideo) = viewModelScope.launch {
         _videoActionId.value = video.id
         _videoActionError.value = null
-        runCatching {
-            container.syncCoordinator.cancel(video.id)
-            val wasUploaded = video.uploadedAt != null || video.uploadState == "UPLOADED" ||
-                video.status in setOf("UPLOADED", "PROCESSING", "READY", "EXPIRED", "PENDING_DELETE")
-            if (wasUploaded) container.syncRepository.deleteRemote(video.id)
-            container.syncRepository.forgetUpload(video.id)
-            container.captureRepository.discard(video.id, releaseToken = !wasUploaded)
-        }.onFailure { _videoActionError.value = it.message ?: "No se pudo eliminar el video." }
+        runCatching { discardVideoEverywhere(container, video.id) }
+            .onFailure { _videoActionError.value = it.message ?: "No se pudo eliminar el video." }
         _videoActionId.value = null
     }
 
@@ -179,9 +58,50 @@ class EventViewModel(private val container: AppContainer, private val eventId: S
             .onFailure { _videoActionError.value = it.message ?: "No se pudo reintentar la entrega." }
         _videoActionId.value = null
     }
+
+    fun retryFailedVideos() = viewModelScope.launch {
+        val failed = videos.value.filter { it.processingState == "FAILED" || it.uploadState == "FAILED" }
+        failed.forEach { video ->
+            runCatching { container.captureRepository.retryDelivery(video.id) }
+                .onFailure { _videoActionError.value = it.message ?: "No se pudo reintentar la entrega." }
+        }
+    }
 }
 
-enum class CapturePhase { INITIALIZING, READY, COUNTDOWN, RECORDING, SAVING, REVIEW, SAVED, ERROR }
+/**
+ * Borra una captura del dispositivo y, si alguna parte llegó al servidor, también su copia
+ * remota (y con ella su enlace público). Lee el estado más reciente después de detener el
+ * trabajo en segundo plano para no dejar en el servidor una toma descartada.
+ */
+internal suspend fun discardVideoEverywhere(container: AppContainer, videoId: String) {
+    container.syncCoordinator.cancel(videoId)
+    val video = container.captureRepository.observeVideo(videoId).first() ?: return
+    val reachedServer = video.uploadedAt != null || video.uploadState in setOf("UPLOADING", "UPLOADED") ||
+        video.status in setOf("UPLOADED", "PROCESSING", "READY", "EXPIRED", "PENDING_DELETE")
+    if (reachedServer) {
+        try {
+            container.syncRepository.deleteRemote(video.id)
+        } catch (error: Exception) {
+            // Sin red no se puede borrar la copia remota: se reanuda la entrega para que el
+            // video no quede detenido a medias y el operador pueda intentarlo de nuevo.
+            when {
+                video.processingState in setOf("PENDING", "PROCESSING") -> container.syncCoordinator.enqueueProcessing(video.id)
+                video.processingState == "COMPLETED" && video.uploadState in setOf("PENDING", "UPLOADING") ->
+                    container.syncCoordinator.enqueueUpload(video.id)
+            }
+            throw error
+        }
+    }
+    container.syncRepository.forgetUpload(video.id)
+    container.captureRepository.discard(video.id, releaseToken = !reachedServer)
+}
+
+/**
+ * Después de grabar ya no se muestra la toma cruda: el video pasa directo a PROCESSING
+ * (efectos y música) y, cuando existe la versión final, a FINAL_REVIEW, donde se acepta
+ * o se repite viendo el resultado con efectos.
+ */
+enum class CapturePhase { INITIALIZING, READY, PREPARING, COUNTDOWN, RECORDING, SAVING, PROCESSING, FINAL_REVIEW, SAVED, ERROR }
 
 data class CaptureUiState(
     val phase: CapturePhase = CapturePhase.INITIALIZING,
@@ -192,6 +112,7 @@ data class CaptureUiState(
     val publicUrl: String? = null,
     val video: com.cabina360.operator.data.local.LocalVideo? = null,
     val working: Boolean = false,
+    val availableStorageBytes: Long = Long.MAX_VALUE,
 )
 
 class CaptureViewModel(
@@ -205,16 +126,33 @@ class CaptureViewModel(
     private var countdownJob: Job? = null
     private var videoJob: Job? = null
     private var statusJob: Job? = null
+    private var accepted = false
 
     init {
         viewModelScope.launch {
             val settings = container.captureRepository.settings(eventId, presetId)
-            _state.value = CaptureUiState(phase = CapturePhase.READY, settings = settings)
+            val availableStorage = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                container.captureRepository.availableBytes()
+            }
+            _state.value = CaptureUiState(
+                phase = CapturePhase.READY,
+                settings = settings,
+                availableStorageBytes = availableStorage,
+            )
         }
+    }
+
+    fun refreshAvailableStorage() = viewModelScope.launch {
+        val available = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            container.captureRepository.availableBytes()
+        }
+        _state.value = _state.value.copy(availableStorageBytes = available)
     }
 
     fun begin(onReadyToRecord: (PendingCapture) -> Unit) {
         if (_state.value.phase !in setOf(CapturePhase.READY, CapturePhase.SAVED, CapturePhase.ERROR)) return
+        if (countdownJob?.isActive == true) return
+        _state.value = _state.value.copy(phase = CapturePhase.PREPARING, countdown = null, error = null)
         countdownJob = viewModelScope.launch {
             runCatching { container.captureRepository.prepare(eventId) }
                 .onFailure {
@@ -248,14 +186,21 @@ class CaptureViewModel(
                 container.captureRepository.fail(eventId, capture, errorMessage ?: "CameraX no pudo finalizar el video.")
                 _state.value = _state.value.copy(phase = CapturePhase.ERROR, error = errorMessage ?: "No se pudo guardar el video.")
             } else {
-                runCatching { container.captureRepository.complete(eventId, capture, _state.value.elapsedMs) }
+                runCatching {
+                    val saved = container.captureRepository.complete(eventId, capture, _state.value.elapsedMs)
+                    // Primero se procesa en el teléfono (efectos y música); se sube cuando se acepta.
+                    container.captureRepository.startProcessing(saved.id)
+                }
                     .onSuccess { video ->
                         _state.value = _state.value.copy(
-                            phase = CapturePhase.REVIEW,
+                            phase = CapturePhase.PROCESSING,
                             error = null,
                             publicUrl = video.publicUrl,
                             video = video,
+                            working = false,
                         )
+                        observeVideo(video.id)
+                        pollRemoteStatus(video.id)
                     }
                     .onFailure { _state.value = _state.value.copy(phase = CapturePhase.ERROR, error = it.message) }
             }
@@ -263,32 +208,41 @@ class CaptureViewModel(
         }
     }
 
+    /**
+     * Acepta el resultado final (o deja de esperarlo): libera la subida y pasa a la pantalla del QR.
+     * Si aún se procesa, se subirá en cuanto termine.
+     */
     fun accept() {
         val video = _state.value.video ?: return
-        viewModelScope.launch {
-            _state.value = _state.value.copy(working = true, error = null)
-            runCatching { container.captureRepository.approve(video.id) }
-                .onSuccess { approved ->
-                    _state.value = _state.value.copy(phase = CapturePhase.SAVED, working = false, video = approved)
-                    observeVideo(approved.id)
-                    pollRemoteStatus(approved.id)
-                }
-                .onFailure { _state.value = _state.value.copy(working = false, error = it.message ?: "No se pudo aceptar la captura.") }
-        }
+        if (_state.value.working) return
+        accepted = true
+        _state.value = _state.value.copy(phase = CapturePhase.SAVED, error = null)
+        viewModelScope.launch { releaseUpload(video.id) }
+    }
+
+    private suspend fun releaseUpload(videoId: String) {
+        runCatching { container.captureRepository.approve(videoId) }
     }
 
     fun retake() {
         val video = _state.value.video ?: return
+        if (_state.value.working) return
+        // Se detiene la observación primero para que la toma descartada no salte a la vista final.
+        videoJob?.cancel()
+        statusJob?.cancel()
         viewModelScope.launch {
             _state.value = _state.value.copy(working = true, error = null)
-            runCatching {
-                container.syncCoordinator.cancel(video.id)
-                container.captureRepository.discard(video.id)
-            }.onSuccess {
-                videoJob?.cancel()
-                statusJob?.cancel()
-                readyAgain()
-            }.onFailure { _state.value = _state.value.copy(working = false, error = it.message ?: "No se pudo descartar la captura.") }
+            // La toma pudo haberse subido ya (para generar el efecto final): se borra en ambos lados.
+            runCatching { discardVideoEverywhere(container, video.id) }
+                .onSuccess { readyAgain() }
+                .onFailure {
+                    _state.value = _state.value.copy(
+                        working = false,
+                        error = "No se pudo descartar la toma. Revisa la conexión e inténtalo de nuevo.",
+                    )
+                    observeVideo(video.id)
+                    pollRemoteStatus(video.id)
+                }
         }
     }
 
@@ -305,6 +259,7 @@ class CaptureViewModel(
     fun readyAgain() {
         videoJob?.cancel()
         statusJob?.cancel()
+        accepted = false
         _state.value = _state.value.copy(
             phase = CapturePhase.READY,
             elapsedMs = 0,
@@ -313,6 +268,7 @@ class CaptureViewModel(
             video = null,
             working = false,
         )
+        refreshAvailableStorage()
     }
 
     private fun observeVideo(videoId: String) {
@@ -320,7 +276,17 @@ class CaptureViewModel(
         videoJob = viewModelScope.launch {
             container.captureRepository.observeVideo(videoId).collectLatest { video ->
                 if (video != null) {
-                    _state.value = _state.value.copy(video = video, publicUrl = video.publicUrl)
+                    // Si se aceptó justo cuando terminaba el procesamiento, la subida pudo quedar en espera.
+                    if (accepted && video.processingState == "COMPLETED" && video.uploadState == "AWAITING_APPROVAL") {
+                        releaseUpload(video.id)
+                    }
+                    val current = _state.value
+                    val finalReady = current.phase == CapturePhase.PROCESSING && video.finalPreviewSource() != FinalPreviewSource.NONE
+                    _state.value = current.copy(
+                        video = video,
+                        publicUrl = video.publicUrl,
+                        phase = if (finalReady) CapturePhase.FINAL_REVIEW else current.phase,
+                    )
                 }
             }
         }

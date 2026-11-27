@@ -9,15 +9,6 @@ backup_root=${1:-"$project_dir/backups"}
 timestamp=${BACKUP_TIMESTAMP:-$(date -u +%Y%m%dT%H%M%SZ)}
 final_dir="$backup_root/cabina360-$timestamp"
 working_dir="$backup_root/.cabina360-$timestamp.incomplete"
-services_stopped=0
-
-resume_services() {
-    if [[ $services_stopped -eq 1 ]]; then
-        docker compose --project-directory "$project_dir" up -d \
-            backend celery_worker celery_beat caddy >/dev/null
-    fi
-}
-trap resume_services EXIT
 
 command -v docker >/dev/null || { echo "Docker no está instalado." >&2; exit 1; }
 [[ -f "$project_dir/.env" ]] || { echo "Falta $project_dir/.env" >&2; exit 1; }
@@ -31,17 +22,18 @@ mkdir -p -- "$backup_root" "$working_dir"
 docker compose --project-directory "$project_dir" exec -T postgres \
     sh -c 'pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB"' >/dev/null
 
-# Detener escritores produce una pareja consistente de base de datos y medios.
-docker compose --project-directory "$project_dir" stop \
-    backend celery_worker celery_beat >/dev/null
-services_stopped=1
-
+# Respaldo en caliente, sin detener el servicio (los eventos suelen terminar de
+# madrugada). pg_dump ya produce una foto consistente de la base, y los medios
+# finales nunca se reescriben: se copian después del volcado, de modo que todo
+# archivo referenciado por la base ya existe. Se excluyen las partes temporales
+# de subidas en curso y los archivos a medio escribir.
 docker compose --project-directory "$project_dir" exec -T postgres \
     sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" --format=custom' \
     >"$working_dir/database.dump"
 
 docker compose --project-directory "$project_dir" run --rm --no-deps -T \
-    --entrypoint sh caddy -c 'tar -C /srv/media -czf - .' \
+    --entrypoint tar backend \
+    -C /app/media --exclude=./temporary --exclude='*.writing' -czf - . \
     >"$working_dir/media.tar.gz"
 
 (

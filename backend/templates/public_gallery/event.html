@@ -1,30 +1,48 @@
 {% extends "public_gallery/base.html" %}
-{% block title %}{{ event.name }}{% endblock %}
+{% block title %}{{ event.name }} · Videos{% endblock %}
 {% block content %}
-<section class="card">
-  {% if cover_available %}<img class="event-cover" src="{% url 'public-event-cover' event.public_token %}" alt="Portada de {{ event.name }}">{% endif %}
-  <div class="eyebrow">{{ event.event_type.name }}</div>
-  <h1>{{ event.name }}</h1>
-  <p>{{ event.event_date|date:"j \d\e F \d\e Y" }}</p>
-  {% if event.description %}<p>{{ event.description }}</p>{% endif %}
-  <div class="status">{{ videos|length }} video{{ videos|length|pluralize }}</div>
-</section>
-{% if videos %}
-<section class="gallery" aria-label="Videos disponibles">
-  {% for video in videos %}
-  <a class="video-card" href="{% url 'public-video' video.public_token %}">
-    <img src="{% url 'public-video-thumbnail' video.public_token %}" alt="Miniatura del video" loading="lazy">
-    <div>
-      <strong>Video {{ forloop.revcounter }}</strong>
-      <span>{{ video.created_at|date:"H:i" }} · Disponible</span>
+<header class="hero">
+  {% if cover_available %}<img class="hero-cover" src="{% url 'public-event-cover' event.public_token %}" alt="Portada de {{ event.name }}" fetchpriority="high">{% endif %}
+  <div class="hero-body">
+    <span class="eyebrow">{{ event.event_type.name }}</span>
+    <h1>{{ event.name }}</h1>
+    {% if event.description %}<p class="lead">{{ event.description }}</p>{% endif %}
+    <div class="meta">
+      <span class="chip"><svg class="icon" aria-hidden="true"><use href="#i-calendar"/></svg><time datetime="{{ event.event_date|date:'c' }}">{{ event.event_date|date:"j \d\e F \d\e Y"|lower }}</time></span>
+      <span class="chip accent"><svg class="icon" aria-hidden="true"><use href="#i-video"/></svg>{{ videos|length }} video{{ videos|length|pluralize }}</span>
+      {% if event.retention_until %}<span class="chip"><svg class="icon" aria-hidden="true"><use href="#i-clock"/></svg>Disponible hasta el {{ event.retention_until|date:"j \d\e F"|lower }}</span>{% endif %}
     </div>
-  </a>
-  {% endfor %}
+  </div>
+</header>
+{% if videos %}
+<section aria-labelledby="titulo-videos">
+  <div class="section-head">
+    <h2 id="titulo-videos">Videos del evento</h2>
+    <span class="hint">Toca un video para verlo y descargarlo</span>
+  </div>
+  <ul class="gallery{% if event.settings.orientation == 'LANDSCAPE' %} is-landscape{% endif %}">
+    {% for video in videos %}
+    <li>
+      <a class="video-card" href="{% url 'public-video' video.public_token %}">
+        <div class="thumb">
+          <img src="{% url 'public-video-thumbnail' video.public_token %}" alt="" decoding="async"{% if forloop.counter > 4 %} loading="lazy"{% endif %}>
+          <span class="play" aria-hidden="true"><svg class="icon"><use href="#i-play"/></svg></span>
+        </div>
+        <div class="card-body">
+          <span class="card-title">Video {{ forloop.revcounter }}</span>
+          <span class="card-time">{{ video.created_at|date:"H:i" }}</span>
+        </div>
+      </a>
+    </li>
+    {% endfor %}
+  </ul>
 </section>
 {% else %}
 <section class="empty">
-  <strong>Aún no hay videos disponibles</strong>
-  <p>Los videos aparecerán aquí conforme terminen de prepararse.</p>
+  <span class="badge-icon" aria-hidden="true"><svg class="icon icon-lg"><use href="#i-video"/></svg></span>
+  <h2>Aún no hay videos disponibles</h2>
+  <p>Los videos aparecen aquí unos minutos después de grabarse. Guarda este enlace y vuelve más tarde.</p>
+  <a class="button secondary" href="{{ request.path }}"><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg>Actualizar</a>
 </section>
 {% endif %}
 {% endblock %}

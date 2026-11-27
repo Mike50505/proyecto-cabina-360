@@ -23,7 +23,7 @@ interface CabinaApi {
     @POST("api/v1/auth/logout/") suspend fun logout(@Body request: LogoutRequest)
     @GET("api/v1/auth/me/") suspend fun me(): ProfileResponse
     @PATCH("api/v1/auth/me/") suspend fun updateProfile(@Body request: UpdateProfileRequest): ProfileResponse
-    @POST("api/v1/auth/password/") suspend fun changePassword(@Body request: ChangePasswordRequest)
+    @POST("api/v1/auth/password/") suspend fun changePassword(@Body request: ChangePasswordRequest): PasswordChangeResponse
     @POST("api/v1/auth/password/reset/") suspend fun requestPasswordReset(@Body request: PasswordResetRequest)
     @GET("api/v1/subscription/") suspend fun subscription(): SubscriptionDto
     @GET("api/v1/event-types/") suspend fun eventTypes(): List<EventTypeDto>

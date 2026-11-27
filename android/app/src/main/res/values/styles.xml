@@ -3,8 +3,7 @@
     <style name="Theme.Cabina360" parent="android:style/Theme.Material.Light.NoActionBar">
         <item name="android:fontFamily">sans</item>
         <item name="android:windowLightStatusBar">true</item>
-        <item name="android:navigationBarColor">#FAFAFC</item>
-        <item name="android:statusBarColor">#FAFAFC</item>
+        <item name="android:navigationBarColor">#F2F2F7</item>
+        <item name="android:statusBarColor">#F2F2F7</item>
     </style>
 </resources>
-

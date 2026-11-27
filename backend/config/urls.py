@@ -1,8 +1,14 @@
+from django.conf import settings
 from django.contrib import admin
 from django.urls import include, path
 
+from apps.core.security import protect_admin_login
+
+# El admin limita intentos por IP y bloquea por cuenta tras varios fallos.
+admin.site.login = protect_admin_login(admin.site.login)
+
 urlpatterns = [
-    path("admin/", admin.site.urls),
+    path(settings.ADMIN_URL, admin.site.urls),
     path("api/v1/", include("apps.core.urls")),
     path("api/v1/auth/", include("apps.accounts.urls")),
     path("api/v1/", include("apps.operators.urls")),
