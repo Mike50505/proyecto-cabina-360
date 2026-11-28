@@ -12,6 +12,13 @@ from .local import LocalStorageProvider
 def get_storage_provider() -> StorageProvider:
     if settings.STORAGE_BACKEND == "local":
         return LocalStorageProvider(settings.MEDIA_ROOT)
+    if settings.STORAGE_BACKEND == "r2":
+        from .r2 import R2StorageProvider
+        from .routing import RoutedStorageProvider
+
+        return RoutedStorageProvider(
+            LocalStorageProvider(settings.MEDIA_ROOT), R2StorageProvider.from_settings()
+        )
     raise ImproperlyConfigured(
         f"Proveedor de almacenamiento desconocido: {settings.STORAGE_BACKEND}"
     )

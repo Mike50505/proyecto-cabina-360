@@ -1,0 +1,28 @@
+# Producción en un servidor (Debian) detrás de Cloudflare Tunnel.
+#
+# Cloudflare pone el dominio y el HTTPS; el túnel sale del servidor hacia Cloudflare, así
+# que no hay que abrir puertos 80/443 ni exponer la IP. Guía: docs/deploy-debian-cloudflare.md
+#
+#   docker compose -f docker-compose.yml -f docker-compose.cloudflare.yml up -d --build
+#
+# En el panel de Cloudflare, el "Public Hostname" del túnel apunta a  http://caddy:80
+
+services:
+  caddy:
+    # Sin puertos publicados: solo cloudflared (en la red interna de Docker) llega a Caddy.
+    ports: !reset []
+    environment:
+      CADDY_TRUSTED_PROXIES: private_ranges
+
+  cloudflared:
+    image: cloudflare/cloudflared:2026.11.0
+    command: ["tunnel", "--no-autoupdate", "run"]
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:?Falta CLOUDFLARE_TUNNEL_TOKEN en .env (Zero Trust → Networks → Tunnels)}
+    restart: unless-stopped
+    init: true
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      caddy:
+        condition: service_started

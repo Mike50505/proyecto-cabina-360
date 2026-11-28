@@ -9,3 +9,12 @@ docs
 backend/staticfiles
 backend/media
 
+# Bases de datos y archivos locales de prueba: no deben quedar dentro de la imagen.
+backend/*.sqlite3
+backend/*.sqlite3-*
+backend/.test-media
+# Material fuente que el servidor no usa.
+Marcos
+fuentes
+stikers
+Referencias visuales

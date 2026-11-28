@@ -10,7 +10,7 @@ from rest_framework.test import APITestCase
 class HealthViewTests(APITestCase):
     def test_health_reports_database_and_storage(self):
         with TemporaryDirectory() as directory, override_settings(
-            MEDIA_ROOT=Path(directory), MIN_FREE_STORAGE_BYTES=0
+            MEDIA_ROOT=Path(directory), MIN_FREE_STORAGE_BYTES=0, STORAGE_BACKEND="local"
         ):
             response = self.client.get("/api/v1/health/")
 
@@ -22,6 +22,19 @@ class HealthViewTests(APITestCase):
             {"database": True, "storage": True, "storage_capacity": True},
         )
         self.assertTrue(body["storage"]["healthy"])
+
+    def test_health_fails_when_the_r2_bucket_is_unreachable(self):
+        class Unreachable:
+            def ping(self):
+                raise ConnectionError("sin red")
+
+        with TemporaryDirectory() as directory, override_settings(
+            MEDIA_ROOT=Path(directory), MIN_FREE_STORAGE_BYTES=0, STORAGE_BACKEND="r2"
+        ), patch("apps.storage.service.get_storage_provider", return_value=Unreachable()):
+            response = self.client.get("/api/v1/health/")
+
+        self.assertEqual(response.status_code, 503)
+        self.assertFalse(response.json()["checks"]["object_storage"])
 
     @override_settings(METRICS_TOKEN="monitor-secret", MIN_FREE_STORAGE_BYTES=0)
     def test_metrics_require_token_and_report_operational_counts(self):

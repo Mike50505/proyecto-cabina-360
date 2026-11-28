@@ -113,8 +113,31 @@ STATICFILES_DIRS = [BASE_DIR / "static"]
 MEDIA_ROOT = Path(env("LOCAL_STORAGE_ROOT", str(BASE_DIR / "media")))
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
+# "local": todo en el disco del servidor. "r2": videos, miniaturas y logos en Cloudflare R2
+# (las partes temporales de cada subida siguen en el disco; duran minutos).
 STORAGE_BACKEND = env("STORAGE_BACKEND", "local")
-CADDY_ACCEL_REDIRECT_ENABLED = env_bool("CADDY_ACCEL_REDIRECT_ENABLED", False)
+if STORAGE_BACKEND not in {"local", "r2"}:
+    raise RuntimeError(f"STORAGE_BACKEND debe ser 'local' o 'r2' (valor actual: {STORAGE_BACKEND!r})")
+R2_ACCOUNT_ID = env("R2_ACCOUNT_ID", "")
+R2_ACCESS_KEY_ID = env("R2_ACCESS_KEY_ID", "")
+R2_SECRET_ACCESS_KEY = env("R2_SECRET_ACCESS_KEY", "")
+R2_BUCKET = env("R2_BUCKET", "")
+# Normalmente se deduce de la cuenta; se puede cambiar (p. ej. jurisdicción UE o pruebas con MinIO).
+R2_ENDPOINT_URL = env("R2_ENDPOINT_URL", "") or (
+    f"https://{R2_ACCOUNT_ID}.r2.cloudflarestorage.com" if R2_ACCOUNT_ID else ""
+)
+R2_KEY_PREFIX = env("R2_KEY_PREFIX", "").strip("/")
+# Cómo llegan los videos al invitado. "proxy": el servidor los lee de R2 y los entrega
+# (las URLs nunca salen del servidor, igual que con el disco). "signed": tras validar el
+# enlace del evento, se redirige a una URL temporal de R2 que caduca en R2_SIGNED_URL_SECONDS.
+MEDIA_DELIVERY = env("MEDIA_DELIVERY", "proxy")
+if MEDIA_DELIVERY not in {"proxy", "signed"}:
+    raise RuntimeError(f"MEDIA_DELIVERY debe ser 'proxy' o 'signed' (valor actual: {MEDIA_DELIVERY!r})")
+if MEDIA_DELIVERY == "signed" and STORAGE_BACKEND != "r2":
+    raise RuntimeError("MEDIA_DELIVERY=signed requiere STORAGE_BACKEND=r2")
+R2_SIGNED_URL_SECONDS = int(env("R2_SIGNED_URL_SECONDS", "3600"))
+# X-Accel-Redirect solo sirve archivos del disco local: con R2, Caddy no puede leerlos.
+CADDY_ACCEL_REDIRECT_ENABLED = env_bool("CADDY_ACCEL_REDIRECT_ENABLED", False) and STORAGE_BACKEND == "local"
 PUBLIC_BASE_URL = env("PUBLIC_BASE_URL", "http://localhost")
 EVENT_BASE_URL = env("EVENT_BASE_URL", f"{PUBLIC_BASE_URL}/e")
 PUBLIC_URL_FROM_REQUEST = env_bool("PUBLIC_URL_FROM_REQUEST", DEBUG)

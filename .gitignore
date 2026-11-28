@@ -15,3 +15,7 @@ backups/
 android/.gradle/
 android/local.properties
 android/**/build/
+
+# Llaves de firma del APK: nunca al repositorio (guárdalas con respaldo fuera de aquí).
+*.jks
+*.keystore

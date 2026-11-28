@@ -8,6 +8,16 @@ if not os.getenv("JWT_SIGNING_KEY") or os.getenv("JWT_SIGNING_KEY") == SECRET_KE
     raise RuntimeError("JWT_SIGNING_KEY es obligatoria en producción y debe ser distinta de DJANGO_SECRET_KEY")
 if not os.getenv("POSTGRES_PASSWORD"):
     raise RuntimeError("POSTGRES_PASSWORD es obligatoria en producción")
+if STORAGE_BACKEND == "r2":  # noqa: F405
+    _missing_r2 = [
+        name
+        for name in ("R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_BUCKET")
+        if not os.getenv(name)
+    ]
+    if not R2_ENDPOINT_URL:  # noqa: F405
+        _missing_r2.append("R2_ACCOUNT_ID (o R2_ENDPOINT_URL)")
+    if _missing_r2:
+        raise RuntimeError("Con STORAGE_BACKEND=r2 faltan: " + ", ".join(_missing_r2))
 
 DEBUG = False
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")

@@ -1,3 +1,13 @@
+{
+    servers {
+        # Proxies cuyos X-Forwarded-For/Proto se respetan. Por defecto ninguno de fuera
+        # (en la red local nadie puede hacerse pasar por HTTPS ni falsear su IP). Con
+        # Cloudflare Tunnel (docker-compose.cloudflare.yml) se confía en la red interna de
+        # Docker, donde solo está cloudflared: así Django sabe que el invitado llegó por HTTPS.
+        trusted_proxies static {$CADDY_TRUSTED_PROXIES:127.0.0.1/32}
+    }
+}
+
 {$CADDY_SITE_ADDRESS::80} {
     encode zstd gzip
 
@@ -7,7 +17,9 @@
         max_size {$CADDY_MAX_BODY_SIZE:20MB}
     }
 
-    handle /static/* {
+    # handle_path quita "/static" antes de buscar el archivo: los archivos están en
+    # /srv/static/css/…, no en /srv/static/static/css/… (con "handle" todo daba 404).
+    handle_path /static/* {
         root * /srv/static
         @hashed path_regexp \.[0-9a-f]{12}\.[a-z0-9]+$
         header @hashed Cache-Control "public, max-age=31536000, immutable"

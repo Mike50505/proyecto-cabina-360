@@ -17,6 +17,18 @@ val configuredGoogleWebClientId = providers.gradleProperty("cabina360GoogleWebCl
     .orElse(providers.environmentVariable("CABINA360_GOOGLE_WEB_CLIENT_ID"))
     .orElse("")
 
+// Firma del APK de producción (el que se instala en los teléfonos de los clientes).
+// Nada va en el código: ruta y contraseñas salen de ~/.gradle/gradle.properties o de
+// variables de entorno. Sin ellas el release se genera sin firmar (no se puede instalar).
+fun signingValue(property: String, variable: String) =
+    providers.gradleProperty(property).orElse(providers.environmentVariable(variable)).orNull
+val releaseKeystore = signingValue("cabina360KeystoreFile", "CABINA360_KEYSTORE_FILE")
+val releaseKeystorePassword = signingValue("cabina360KeystorePassword", "CABINA360_KEYSTORE_PASSWORD")
+val releaseKeyAlias = signingValue("cabina360KeyAlias", "CABINA360_KEY_ALIAS")
+val releaseKeyPassword = signingValue("cabina360KeyPassword", "CABINA360_KEY_PASSWORD")
+val releaseSigningConfigured = listOf(releaseKeystore, releaseKeystorePassword, releaseKeyAlias, releaseKeyPassword)
+    .all { !it.isNullOrBlank() }
+
 android {
     namespace = "com.cabina360.operator"
     compileSdk = 37
@@ -34,12 +46,24 @@ android {
         buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"${configuredGoogleWebClientId.get()}\"")
     }
 
+    signingConfigs {
+        if (releaseSigningConfigured) {
+            create("release") {
+                storeFile = file(requireNotNull(releaseKeystore))
+                storePassword = releaseKeystorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+
     buildTypes {
         debug {
             applicationIdSuffix = ".debug"
             versionNameSuffix = "-debug"
         }
         release {
+            if (releaseSigningConfigured) signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),

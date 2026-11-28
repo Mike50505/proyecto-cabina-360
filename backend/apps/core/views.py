@@ -54,6 +54,15 @@ class HealthView(APIView):
         except OSError:
             checks["storage"] = False
 
+        if settings.STORAGE_BACKEND == "r2":
+            # Los videos viven en R2: sin el bucket no se puede publicar ni reproducir nada.
+            try:
+                from apps.storage.service import get_storage_provider
+
+                checks["object_storage"] = bool(get_storage_provider().ping())
+            except Exception:
+                checks["object_storage"] = False
+
         healthy = all(checks.values())
         return Response(
             {

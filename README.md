@@ -69,7 +69,7 @@ Use `demo@cabina360.local` y la contraseña que imprime el comando (puede fijarl
 
 La migración de eventos crea los tipos iniciales: boda, XV años, cumpleaños, graduación, evento empresarial, fiesta y otro. Pueden editarse o desactivarse desde Django Admin. La API privada de eventos está en `/api/v1/events/`; las páginas públicas usan `/e/{token}/` y `/v/{token}/`.
 
-Las subidas reanudables usan `/api/v1/uploads/`. Los chunks temporales y videos finales se guardan bajo `LOCAL_STORAGE_ROOT`; la ruta nunca se expone al cliente. Consulte `docs/api.md` y `docs/storage.md` para el protocolo y estructura física.
+Las subidas reanudables usan `/api/v1/uploads/`. Los chunks temporales se guardan bajo `LOCAL_STORAGE_ROOT` y los videos finales en el disco o en Cloudflare R2 (`STORAGE_BACKEND=r2`); la ruta nunca se expone al cliente. Consulte `docs/api.md` y `docs/storage.md` para el protocolo y estructura física.
 
 ## Pruebas
 
@@ -103,3 +103,5 @@ Los volúmenes de PostgreSQL, Redis y medios persisten al reconstruir contenedor
 ## Documentación
 
 Consulte `docs/architecture.md`, `docs/mvp-scope.md` y `docs/roadmap.md` para arquitectura, alcance y orden de implementación. Los procedimientos de respaldo, restauración y operación están en `docs/operations.md`.
+
+**Publicar en un servidor:** `docs/deploy-debian-cloudflare.md` (Debian + Cloudflare Tunnel, videos en Cloudflare R2, panel de administración protegido con Cloudflare Access).

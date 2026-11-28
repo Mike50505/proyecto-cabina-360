@@ -20,8 +20,11 @@ Este archivo conserva lo que todavía requiere un entorno físico o de producci�
 
 ## Infraestructura de producción
 
-- Ejecutar Docker Compose con PostgreSQL, Redis, Celery y Caddy.
-- Validar delegación X-Accel-Redirect, Range 206 y descarga pública.
+- Listo para Debian + Cloudflare Tunnel + R2 (`docs/deploy-debian-cloudflare.md`). Falta
+  hacerlo en el servidor real con tu dominio, tu túnel y tu bucket.
+- Docker Compose con PostgreSQL, Redis, Celery y Caddy: probado en local (27 nov 2026),
+  incluidos Range 206, descarga pública y subida desde la app.
+- Probar el APK de producción (firmado, con R8) en un teléfono contra el dominio real.
 - Ejecutar simulacro de backup/restauración, disco lleno y recuperación.
 - Conectar métricas a alertas externas y configurar HTTPS y secretos de producción.
 

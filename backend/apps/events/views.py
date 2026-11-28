@@ -4,7 +4,7 @@ import re
 from django.conf import settings
 from django.core.cache import cache
 from django.db import transaction
-from django.http import FileResponse, HttpResponse, StreamingHttpResponse
+from django.http import FileResponse, HttpResponse, HttpResponseRedirect, StreamingHttpResponse
 from django.shortcuts import get_object_or_404, render
 from django.utils import timezone
 from django.utils.http import content_disposition_header
@@ -244,6 +244,30 @@ def _cover_asset(event: Event):
     return event.branding_assets.filter(asset_id=asset_id).first()
 
 
+def _signed_media_redirect(storage, key: str, *, content_type: str, download: bool = False, filename: str | None = None):
+    """Con MEDIA_DELIVERY=signed, redirige a una URL temporal de R2.
+
+    Se llama solo después de validar el enlace del evento y el estado del video: decide
+    *cómo* llegan los bytes, no *quién* puede verlos. `None` = entregar desde el servidor.
+    """
+    if settings.MEDIA_DELIVERY != "signed":
+        return None
+    signer = getattr(storage.provider, "signed_url", None)
+    url = signer(
+        key,
+        expires=settings.R2_SIGNED_URL_SECONDS,
+        content_type=content_type,
+        download=download,
+        filename=filename,
+    ) if signer else None
+    if not url:
+        return None
+    response = HttpResponseRedirect(url)
+    response["Cache-Control"] = "private, no-store"
+    response["Referrer-Policy"] = "no-referrer"
+    return response
+
+
 @rate_limited(PublicMediaRateThrottle)
 def public_event_cover(request, token: str):
     event = get_object_or_404(Event.objects.select_related("event_type"), public_token=token)
@@ -253,6 +277,8 @@ def public_event_cover(request, token: str):
     storage = StorageService()
     if asset is None or not storage.provider.exists(asset.storage_key):
         return HttpResponse(status=404)
+    if redirect := _signed_media_redirect(storage, asset.storage_key, content_type=asset.mime_type):
+        return redirect
     if settings.CADDY_ACCEL_REDIRECT_ENABLED:
         response = HttpResponse(content_type=asset.mime_type)
         response["X-Accel-Redirect"] = f"/{asset.storage_key}"
@@ -313,6 +339,8 @@ def public_thumbnail(request, token: str):
     storage = StorageService()
     if not video.thumbnail_storage_key or not storage.provider.exists(video.thumbnail_storage_key):
         return HttpResponse(status=404)
+    if redirect := _signed_media_redirect(storage, video.thumbnail_storage_key, content_type="image/jpeg"):
+        return redirect
     if settings.CADDY_ACCEL_REDIRECT_ENABLED:
         response = HttpResponse(content_type="image/jpeg")
         response["X-Accel-Redirect"] = f"/{video.thumbnail_storage_key}"
@@ -356,6 +384,21 @@ def _video_bytes(request, token: str, *, download: bool):
         or not storage.provider.exists(video.storage_key)
     ):
         return HttpResponse(status=404)
+
+    redirect = _signed_media_redirect(
+        storage,
+        video.storage_key,
+        content_type=video.mime_type or "video/mp4",
+        download=download,
+        filename=video.original_filename or f"{video.id}.mp4",
+    )
+    if redirect:
+        _record_access(
+            request,
+            video,
+            PublicVideoAccess.Action.DOWNLOAD if download else PublicVideoAccess.Action.STREAM,
+        )
+        return redirect
 
     if settings.CADDY_ACCEL_REDIRECT_ENABLED:
         response = HttpResponse(content_type=video.mime_type or "video/mp4")

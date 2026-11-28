@@ -80,17 +80,25 @@ El límite considera bytes definitivos y bytes reservados por uploads activos. A
 
 El servidor también necesita un umbral operativo global: al alcanzarlo deja de aceptar nuevas sesiones y conserva lectura, captura local Android y reintentos posteriores.
 
-## Migración a R2
+## Cloudflare R2 (`STORAGE_BACKEND=r2`)
 
-Cada video guarda `storage_backend` y `storage_key`. Al implementar R2 se añade `CloudflareR2StorageProvider` y un registro de proveedores; no se cambia la lógica de eventos, permisos o retención.
+Implementado en `apps/storage/r2.py` (cliente S3 de boto3) y `apps/storage/routing.py`:
 
-La transición será progresiva:
+- `temporary/…` (partes de subidas en curso) sigue en el disco local; todo lo demás va a R2.
+- `put_stream` y `compose` verifican tamaño y SHA-256 igual que el proveedor local; si no
+  coinciden, el objeto se borra antes de devolver el error.
+- `open` devuelve un stream con `seek`: cada salto pide a R2 solo el rango necesario, así que
+  `Range 206` sigue funcionando para el reproductor.
+- Lectura, tamaño y borrado también miran el disco: los archivos guardados antes de activar
+  R2 siguen sirviéndose hasta copiarlos con `manage.py copy_media_to_r2 --apply` (no borra nada).
+- Con R2 se desactiva `X-Accel-Redirect` (Caddy no puede leer el bucket).
+- `/api/v1/health/` agrega `object_storage` (acceso al bucket).
 
-1. Configurar credenciales y bucket.
-2. Escribir archivos nuevos con `storage_backend=r2`.
-3. Seguir leyendo y eliminando archivos `local` con su proveedor original.
-4. Migrar objetos históricos en segundo plano y verificar checksum.
-5. Actualizar el proveedor del registro solo después de verificar el objeto.
-6. Retirar almacenamiento local cuando ya no existan referencias.
+Entrega a los invitados (`MEDIA_DELIVERY`):
 
-Con R2, `create_upload_target` devolverá partes o URLs prefirmadas y `create_download_target` una URL temporal. El backend seguirá autorizando y registrando la operación antes de emitirlas.
+- `proxy` (predeterminado): Django valida el enlace y entrega los bytes leyendo de R2. Las
+  URLs del bucket nunca salen del servidor.
+- `signed`: Django valida el enlace con las mismas reglas y redirige (302) a una URL temporal
+  de R2 con `Cache-Control: private, no-store` y vigencia `R2_SIGNED_URL_SECONDS`.
+
+El bucket debe ser privado. Guía de despliegue: `docs/deploy-debian-cloudflare.md`.
