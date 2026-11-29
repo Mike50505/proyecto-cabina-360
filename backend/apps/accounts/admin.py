@@ -1,7 +1,17 @@
 from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin as DjangoUserAdmin
 
-from .models import User
+from rest_framework_simplejwt.token_blacklist import admin as token_admin
+from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, OutstandingToken
+
+from .models import AppSession, ClosedAppSession, User
+
+# Mismos listados de solo lectura de la librería, con nombres en español dentro de "Cuentas".
+for _model in (OutstandingToken, BlacklistedToken):
+    if admin.site.is_registered(_model):
+        admin.site.unregister(_model)
+admin.site.register(AppSession, token_admin.OutstandingTokenAdmin)
+admin.site.register(ClosedAppSession, token_admin.BlacklistedTokenAdmin)
 
 
 @admin.register(User)

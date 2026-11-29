@@ -18,6 +18,7 @@ Tú (panel admin) ──────┘        │                              
   las partes de las subidas en curso (duran minutos).
 - **El panel de administración** (Django Admin) queda en `https://videos.tudominio.com/<ruta-privada>/`
   y se protege además con Cloudflare Access.
+- ¿Lo va a hacer Claude Code en el servidor? Dale `docs/claude-servidor-debian.md`.
 
 ## 0. Antes de empezar
 

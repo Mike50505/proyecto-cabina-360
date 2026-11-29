@@ -74,10 +74,15 @@ Las subidas reanudables usan `/api/v1/uploads/`. Los chunks temporales se guarda
 ## Pruebas
 
 ```bash
-docker compose run --rm \
+docker compose build backend
+docker run --rm --network none --user app --entrypoint python \
+  --tmpfs /app/.test-media:uid=10001,gid=10001 \
   -e DJANGO_SETTINGS_MODULE=config.settings.test \
-  backend python manage.py test
+  cabina360-backend manage.py test
 ```
+
+Corren aisladas, sin `.env` y sin red: nunca tocan la base de datos real ni el bucket de R2.
+(`docker compose run … manage.py test` hereda el `.env` y el entorno del servicio, y falla.)
 
 La app Android requiere JDK 17 y Android SDK 37. Para el botón "Continuar con Google" defina
 `cabina360GoogleWebClientId=<client-id>.apps.googleusercontent.com` en `~/.gradle/gradle.properties`

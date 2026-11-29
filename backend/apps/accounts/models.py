@@ -22,3 +22,22 @@ class User(AbstractUser):
     def __str__(self) -> str:
         return self.email
 
+
+
+# Las sesiones de la app (tokens de inicio de sesión) vienen de una librería con nombres en
+# inglés. Estos alias (proxy: no crean tablas) las muestran en español dentro de "Cuentas".
+from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, OutstandingToken  # noqa: E402
+
+
+class AppSession(OutstandingToken):
+    class Meta:
+        proxy = True
+        verbose_name = "sesión de la app"
+        verbose_name_plural = "sesiones de la app"
+
+
+class ClosedAppSession(BlacklistedToken):
+    class Meta:
+        proxy = True
+        verbose_name = "sesión cerrada"
+        verbose_name_plural = "sesiones cerradas"

@@ -21,26 +21,31 @@ class UploadSession(models.Model):
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     operator = models.ForeignKey(
-        Operator, on_delete=models.PROTECT, related_name="upload_sessions"
+        Operator, on_delete=models.PROTECT, related_name="upload_sessions",
+        verbose_name="operador",
     )
     video = models.ForeignKey(
-        Video, on_delete=models.PROTECT, related_name="upload_sessions"
+        Video, on_delete=models.PROTECT, related_name="upload_sessions",
+        verbose_name="video",
     )
-    idempotency_key = models.CharField(max_length=128)
-    expected_size_bytes = models.PositiveBigIntegerField()
-    expected_sha256 = models.CharField(max_length=64)
-    part_size_bytes = models.PositiveIntegerField()
-    received_bytes = models.PositiveBigIntegerField(default=0)
+    idempotency_key = models.CharField(max_length=128, verbose_name="clave de idempotencia")
+    expected_size_bytes = models.PositiveBigIntegerField(verbose_name="tamaño esperado (bytes)")
+    expected_sha256 = models.CharField(max_length=64, verbose_name="SHA-256 esperado")
+    part_size_bytes = models.PositiveIntegerField(verbose_name="tamaño de parte (bytes)")
+    received_bytes = models.PositiveBigIntegerField(default=0, verbose_name="recibido (bytes)")
     status = models.CharField(
-        max_length=20, choices=Status.choices, default=Status.CREATED
+        max_length=20, choices=Status.choices, default=Status.CREATED,
+        verbose_name="estado",
     )
-    error_code = models.CharField(max_length=80, blank=True)
-    expires_at = models.DateTimeField()
-    completed_at = models.DateTimeField(null=True, blank=True)
-    created_at = models.DateTimeField(auto_now_add=True)
-    updated_at = models.DateTimeField(auto_now=True)
+    error_code = models.CharField(max_length=80, blank=True, verbose_name="código de error")
+    expires_at = models.DateTimeField(verbose_name="vence")
+    completed_at = models.DateTimeField(null=True, blank=True, verbose_name="completada")
+    created_at = models.DateTimeField(auto_now_add=True, verbose_name="creada")
+    updated_at = models.DateTimeField(auto_now=True, verbose_name="actualizada")
 
     class Meta:
+        verbose_name = "subida"
+        verbose_name_plural = "subidas"
         ordering = ("-created_at",)
         constraints = [
             models.UniqueConstraint(
@@ -62,16 +67,19 @@ class UploadSession(models.Model):
 class UploadPart(models.Model):
     id = models.BigAutoField(primary_key=True)
     session = models.ForeignKey(
-        UploadSession, on_delete=models.CASCADE, related_name="parts"
+        UploadSession, on_delete=models.CASCADE, related_name="parts",
+        verbose_name="subida",
     )
-    number = models.PositiveIntegerField()
-    offset = models.PositiveBigIntegerField()
-    size_bytes = models.PositiveIntegerField()
-    sha256 = models.CharField(max_length=64)
-    storage_key = models.CharField(max_length=500)
-    created_at = models.DateTimeField(auto_now_add=True)
+    number = models.PositiveIntegerField(verbose_name="número")
+    offset = models.PositiveBigIntegerField(verbose_name="posición")
+    size_bytes = models.PositiveIntegerField(verbose_name="tamaño (bytes)")
+    sha256 = models.CharField(max_length=64, verbose_name="SHA-256")
+    storage_key = models.CharField(max_length=500, verbose_name="archivo")
+    created_at = models.DateTimeField(auto_now_add=True, verbose_name="creada")
 
     class Meta:
+        verbose_name = "parte de subida"
+        verbose_name_plural = "partes de subida"
         ordering = ("number",)
         constraints = [
             models.UniqueConstraint(

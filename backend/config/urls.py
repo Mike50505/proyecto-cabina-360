@@ -7,6 +7,10 @@ from apps.core.security import protect_admin_login
 # El admin limita intentos por IP y bloquea por cuenta tras varios fallos.
 admin.site.login = protect_admin_login(admin.site.login)
 
+admin.site.site_header = "Panel de bingla360"
+admin.site.site_title = "Panel de bingla360"
+admin.site.index_title = "Clientes, suscripciones y eventos"
+
 urlpatterns = [
     path(settings.ADMIN_URL, admin.site.urls),
     path("api/v1/", include("apps.core.urls")),

@@ -10,21 +10,23 @@ from apps.operators.models import Operator
 
 class Plan(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    code = models.SlugField(max_length=60, unique=True)
-    name = models.CharField(max_length=100)
-    price = models.DecimalField(max_digits=10, decimal_places=2, default=0)
-    currency = models.CharField(max_length=3, default="MXN")
-    max_events_per_month = models.PositiveIntegerField(default=10)
-    retention_days = models.PositiveIntegerField(default=30)
-    max_storage_bytes = models.PositiveBigIntegerField(default=50 * 1024**3)
-    max_devices = models.PositiveIntegerField(default=1)
-    branding_enabled = models.BooleanField(default=False)
-    features = models.JSONField(default=dict, blank=True)
-    is_active = models.BooleanField(default=True)
-    created_at = models.DateTimeField(auto_now_add=True)
-    updated_at = models.DateTimeField(auto_now=True)
+    code = models.SlugField(max_length=60, unique=True, verbose_name="código")
+    name = models.CharField(max_length=100, verbose_name="nombre")
+    price = models.DecimalField(max_digits=10, decimal_places=2, default=0, verbose_name="precio")
+    currency = models.CharField(max_length=3, default="MXN", verbose_name="moneda")
+    max_events_per_month = models.PositiveIntegerField(default=10, verbose_name="eventos por mes")
+    retention_days = models.PositiveIntegerField(default=30, verbose_name="días que se guardan los videos")
+    max_storage_bytes = models.PositiveBigIntegerField(default=50 * 1024**3, verbose_name="almacenamiento máximo (bytes)")
+    max_devices = models.PositiveIntegerField(default=1, verbose_name="dispositivos")
+    branding_enabled = models.BooleanField(default=False, verbose_name="logo propio")
+    features = models.JSONField(default=dict, blank=True, verbose_name="funciones")
+    is_active = models.BooleanField(default=True, verbose_name="activo")
+    created_at = models.DateTimeField(auto_now_add=True, verbose_name="creado")
+    updated_at = models.DateTimeField(auto_now=True, verbose_name="actualizado")
 
     class Meta:
+        verbose_name = "plan"
+        verbose_name_plural = "planes"
         ordering = ("price", "name")
 
     def __str__(self) -> str:
@@ -44,21 +46,25 @@ class Subscription(models.Model):
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     operator = models.ForeignKey(
-        Operator, on_delete=models.PROTECT, related_name="subscriptions"
+        Operator, on_delete=models.PROTECT, related_name="subscriptions",
+        verbose_name="operador",
     )
-    plan = models.ForeignKey(Plan, on_delete=models.PROTECT, related_name="subscriptions")
-    status = models.CharField(max_length=20, choices=Status.choices, default=Status.TRIAL)
+    plan = models.ForeignKey(Plan, on_delete=models.PROTECT, related_name="subscriptions", verbose_name="plan")
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.TRIAL, verbose_name="estado")
     provider = models.CharField(
-        max_length=20, choices=Provider.choices, default=Provider.MANUAL
+        max_length=20, choices=Provider.choices, default=Provider.MANUAL,
+        verbose_name="forma de pago",
     )
-    starts_at = models.DateTimeField(default=timezone.now)
-    expires_at = models.DateTimeField()
-    is_current = models.BooleanField(default=True)
-    provider_reference = models.CharField(max_length=180, blank=True)
-    created_at = models.DateTimeField(auto_now_add=True)
-    updated_at = models.DateTimeField(auto_now=True)
+    starts_at = models.DateTimeField(default=timezone.now, verbose_name="inicio")
+    expires_at = models.DateTimeField(verbose_name="vence")
+    is_current = models.BooleanField(default=True, verbose_name="vigente")
+    provider_reference = models.CharField(max_length=180, blank=True, verbose_name="referencia de pago (transferencia)")
+    created_at = models.DateTimeField(auto_now_add=True, verbose_name="creada")
+    updated_at = models.DateTimeField(auto_now=True, verbose_name="actualizada")
 
     class Meta:
+        verbose_name = "suscripción"
+        verbose_name_plural = "suscripciones"
         ordering = ("-created_at",)
         constraints = [
             models.UniqueConstraint(
