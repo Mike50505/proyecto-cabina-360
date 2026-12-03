@@ -183,11 +183,21 @@ fun EventConfiguratorScreen(
         bottomBar = {
             Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background)) {
                 HorizontalDivider(thickness = 0.5.dp, color = LocalCabinaExtraColors.current.separator)
+                // Regla de dominio: un evento necesita nombre y categoría; sin ellos el botón se deshabilita.
+                val missingRequired = com.cabina360.operator.domain.FormValidation.event(state.draft.name, state.draft.typeId) != null
+                if (missingRequired && !state.loading) {
+                    Text(
+                        tr("Escribe un nombre (mínimo 3 letras) y elige una categoría para continuar.", "Enter a name (at least 3 letters) and choose a category to continue."),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    )
+                }
                 PrimaryButton(
                     text = if (state.editing) tr("Guardar cambios", "Save changes") else tr("Crear evento", "Create event"),
                     onClick = vm::save,
                     loading = state.saving,
-                    enabled = !state.loading && state.importing == null,
+                    enabled = !state.loading && state.importing == null && !missingRequired,
                     modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp),
                 )
             }

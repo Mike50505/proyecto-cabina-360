@@ -20,7 +20,7 @@ import kotlin.math.sin
  * Imágenes (marcos, stickers) y tipografías del diseño, con caché. La usan el editor, la vista de
  * la cámara y el procesado del video, así que es segura entre hilos.
  */
-class OverlayAssetCache private constructor(context: Context) {
+class OverlayAssetCache private constructor(private val context: Context) {
     private val assets = context.applicationContext.assets
     private val bitmaps = object : LruCache<String, Bitmap>(MAX_BITMAP_BYTES) {
         override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount
@@ -37,12 +37,20 @@ class OverlayAssetCache private constructor(context: Context) {
     fun bitmap(path: String): Bitmap? {
         bitmaps.get(path)?.let { return it }
         if (synchronized(missing) { path in missing }) return null
-        val decoded = runCatching { assets.open(path).use { BitmapFactory.decodeStream(it) } }.getOrNull()
-        if (decoded == null) synchronized(missing) { missing += path } else bitmaps.put(path, decoded)
+        val decoded = runCatching { openAsset(path).use { BitmapFactory.decodeStream(it) } }.getOrNull()
+        if (decoded != null) bitmaps.put(path, decoded)
+        else if (CatalogFiles.assetId(path.substringAfterLast('/')) == null) synchronized(missing) { missing += path }
         return decoded
     }
 
     fun typeface(font: String): Typeface = synchronized(typefaces) {
+        if (CatalogFiles.assetId(font) != null) {
+            val file = CatalogFiles.file(context, font)
+            if (!file.isFile) return Typeface.DEFAULT_BOLD
+            return typefaces.getOrPut(font) {
+                runCatching { Typeface.createFromFile(file) }.getOrDefault(Typeface.DEFAULT_BOLD)
+            }
+        }
         typefaces.getOrPut(font) {
             when (font) {
                 "SERIF" -> Typeface.create(Typeface.SERIF, Typeface.BOLD)
@@ -63,13 +71,18 @@ class OverlayAssetCache private constructor(context: Context) {
         thumbnails.get(key)?.let { return it }
         val bitmap = runCatching {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            assets.open(path).use { BitmapFactory.decodeStream(it, null, bounds) }
+            openAsset(path).use { BitmapFactory.decodeStream(it, null, bounds) }
             var sample = 1
             while (bounds.outWidth / (sample * 2) >= targetWidth) sample *= 2
-            assets.open(path).use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample }) }
+            openAsset(path).use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample }) }
         }.getOrNull() ?: return null
         thumbnails.put(key, bitmap)
         return bitmap
+    }
+
+    private fun openAsset(path: String): java.io.InputStream {
+        val filename = path.substringAfterLast('/')
+        return if (CatalogFiles.assetId(filename) != null) CatalogFiles.file(context, filename).inputStream() else assets.open(path)
     }
 
     private val thumbnails = object : LruCache<String, Bitmap>(MAX_THUMBNAIL_BYTES) {
@@ -83,7 +96,7 @@ class OverlayAssetCache private constructor(context: Context) {
         @Volatile private var shared: OverlayAssetCache? = null
 
         fun get(context: Context): OverlayAssetCache =
-            shared ?: synchronized(this) { shared ?: OverlayAssetCache(context).also { shared = it } }
+            shared ?: synchronized(this) { shared ?: OverlayAssetCache(context.applicationContext).also { shared = it } }
     }
 }
 

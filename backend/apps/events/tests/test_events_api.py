@@ -132,6 +132,16 @@ class EventApiTests(APITestCase):
         self.assertEqual(first_finish.data["status"], Event.Status.FINISHED)
         self.assertIsNotNone(first_finish.data["retention_until"])
 
+    def test_deleted_events_disappear_from_list_and_finished_events_stay_visible(self):
+        deleted_id = self.create_event().data["id"]
+        kept_id = self.create_event().data["id"]
+        self.client.post(f"/api/v1/events/{kept_id}/start/")
+        self.client.post(f"/api/v1/events/{kept_id}/finish/")
+        self.assertEqual(self.client.delete(f"/api/v1/events/{deleted_id}/").status_code, 204)
+
+        listing = self.client.get("/api/v1/events/")
+        self.assertEqual([(row["id"], row["status"]) for row in listing.data], [(kept_id, "FINISHED")])
+
     def test_invalid_state_transition_returns_consistent_error(self):
         event_id = self.create_event().data["id"]
 

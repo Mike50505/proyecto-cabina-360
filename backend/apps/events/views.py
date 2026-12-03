@@ -58,6 +58,8 @@ class EventViewSet(viewsets.ModelViewSet):
         )
         if self.action != "list":
             queryset = queryset.prefetch_related("video_tokens")
+        else:
+            queryset = queryset.exclude(status__in={Event.Status.PENDING_DELETE, Event.Status.DELETED})
         return queryset
 
     def get_serializer_class(self):

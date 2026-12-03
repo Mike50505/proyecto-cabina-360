@@ -93,7 +93,10 @@ release exigen `-Pcabina360ApiBaseUrl=https://…`. Desde `android/`:
 ./gradlew testDebugUnitTest assembleDebug
 ```
 
-El APK de desarrollo se genera en `android/app/build/outputs/apk/debug/app-debug.apk`. En el emulador, la aplicación usa `http://10.0.2.2/` para acceder al backend ejecutado en la máquina anfitriona; la URL se define como `API_BASE_URL` en `android/app/build.gradle.kts`.
+Hay dos ediciones del mismo código, instalables a la vez:
+
+- `full` (la normal, con servidor, cuentas y QR): `android/app/build/outputs/apk/full/debug/app-full-debug.apk`. En el emulador usa `http://10.0.2.2/` para acceder al backend de la máquina anfitriona; la URL se define como `API_BASE_URL` en `android/app/build.gradle.kts`. El release de clientes se compila con `./gradlew -Pcabina360ApiBaseUrl=https://… :app:assembleFullRelease`.
+- `local` (sin red ni inicio de sesión; los videos se quedan en el teléfono): `android/app/build/outputs/apk/local/debug/app-local-debug.apk`. Su manifiesto no pide `INTERNET`, así que ningún video puede salir del teléfono. Se compila con `./gradlew :app:assembleLocalDebug`.
 
 ## Comandos útiles
 

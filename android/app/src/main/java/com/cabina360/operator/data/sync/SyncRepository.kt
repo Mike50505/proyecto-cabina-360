@@ -1,5 +1,6 @@
 package com.cabina360.operator.data.sync
 
+import com.cabina360.operator.BuildConfig
 import android.content.Context
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
@@ -26,6 +27,7 @@ import com.cabina360.operator.data.remote.CabinaApi
 import com.cabina360.operator.data.remote.ReserveTokensRequest
 import com.cabina360.operator.data.remote.UploadCreateRequest
 import com.cabina360.operator.data.remote.UploadProcessingConfigDto
+import com.cabina360.operator.data.security.OfflineAccess
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -51,14 +53,17 @@ class SyncRepository(
     private val uploadDao: UploadTaskDao,
     private val tokenDao: ReservedTokenDao,
     private val videoProcessor: DefaultVideoProcessor,
+    private val offlineAccess: OfflineAccess,
 ) {
     suspend fun refreshEventStatuses(eventId: String) = withContext(Dispatchers.IO) {
+        if (BuildConfig.LOCAL_ONLY) return@withContext Unit
         api.eventVideos(eventId).forEach { remote ->
             videoDao.updateRemoteStatus(remote.id, remote.status, remote.publicUrl, remote.publicToken)
         }
     }
 
     suspend fun refreshStatus(videoId: String) = withContext(Dispatchers.IO) {
+        if (BuildConfig.LOCAL_ONLY) return@withContext Unit
         val remote = api.video(videoId)
         videoDao.updateRemoteStatus(remote.id, remote.status, remote.publicUrl, remote.publicToken)
     }
@@ -83,7 +88,7 @@ class SyncRepository(
         val staging = File(original.parentFile, "${video.id}.processing.mp4")
         try {
             staging.delete()
-            val result = videoProcessor.process(original, staging, video.processingConfigJson)
+            val result = videoProcessor.process(original, staging, video.processingConfigJson, trial = video.trialSlotId != null)
             AtomicCaptureFile.finalize(staging, finalFile)
             // Se relee: la toma pudo aceptarse o descartarse mientras se procesaba.
             val latest = videoDao.get(videoId) ?: return@withContext false
@@ -92,9 +97,13 @@ class SyncRepository(
                 VideoEffectMode.BOOMERANG,
                 VideoEffectMode.NORMAL_SLOW_REVERSE,
             )
-            // Sin aceptar todavía: el video final queda en el teléfono para mostrarlo y se sube al aceptarlo.
-            // Si el efecto lo tuvo que hacer el servidor (respaldo), se sube ya para poder verlo.
-            val hold = latest.uploadState == UPLOAD_AWAITING_ACCEPTANCE && (!temporal || result.temporalRendered)
+            // El operador autoriza la entrega incluso si el servidor debe terminar el efecto.
+            if (BuildConfig.LOCAL_ONLY && temporal && !result.temporalRendered) {
+                // Sin servidor no hay respaldo: mejor avisar que guardar el video sin su efecto.
+                finalFile.delete()
+                return@withContext fail(latest, "Este teléfono no pudo aplicar el efecto de reversa. Elige otro efecto.")
+            }
+            val hold = latest.uploadState == UPLOAD_AWAITING_ACCEPTANCE
             videoDao.upsert(
                 latest.copy(
                     localPath = finalFile.absolutePath,
@@ -120,6 +129,14 @@ class SyncRepository(
         }
     }
 
+    /** Edición local: el video final ya está en el teléfono; basta con marcarlo como guardado. */
+    private suspend fun saveLocally(video: LocalVideo): Boolean {
+        val file = video.finalPath?.let(::File)
+        if (file == null || !file.isFile || file.length() == 0L) return failUpload(video, "El archivo final no está disponible.")
+        videoDao.upsert(video.savedLocally(file.length(), Instant.now()))
+        return true
+    }
+
     /** `false` mientras la toma espera que el operador la acepte (no se sube todavía). */
     suspend fun isUploadReleased(videoId: String): Boolean = withContext(Dispatchers.IO) {
         videoDao.get(videoId)?.let { it.uploadState != UPLOAD_AWAITING_ACCEPTANCE } ?: false
@@ -127,9 +144,13 @@ class SyncRepository(
 
     suspend fun upload(videoId: String): Boolean = withContext(Dispatchers.IO) {
         var video = videoDao.get(videoId) ?: return@withContext false
+        if (BuildConfig.LOCAL_ONLY) return@withContext saveLocally(video)
         val file = video.finalPath?.let(::File) ?: return@withContext failUpload(video, "Falta el archivo final.")
         if (!file.isFile || file.length() == 0L) return@withContext failUpload(video, "El archivo final no está disponible.")
-        if (video.publicToken == null) {
+        if (video.operatorId != null && offlineAccess.cachedProfile()?.operator?.id != video.operatorId) {
+            throw java.io.IOException("Inicia sesión en la cuenta que grabó este video para completar la entrega.")
+        }
+        if (video.publicToken == null && video.captureGrant == null) {
             val remote = api.reserveTokens(video.eventId, ReserveTokensRequest(1)).single()
             tokenDao.upsertAll(listOf(LocalReservedToken(remote.id, video.eventId, remote.publicToken, remote.publicUrl, remote.status)))
             val claimed = tokenDao.claim(video.eventId, video.id) ?: return@withContext failUpload(video, "No se pudo asignar un token público.")
@@ -157,7 +178,7 @@ class SyncRepository(
                 UploadCreateRequest(
                     videoUuid = video.id,
                     eventUuid = video.eventId,
-                    publicVideoToken = requireNotNull(video.publicToken),
+                    publicVideoToken = video.publicToken,
                     originalFilename = file.name,
                     sizeBytes = file.length(),
                     sha256 = digest,
@@ -170,11 +191,17 @@ class SyncRepository(
                             bitrate = plan.bitrate,
                         )
                     },
+                    captureGrant = video.captureGrant,
+                    capturedAt = video.createdAt.takeIf { video.captureGrant != null },
+                    trialSlot = video.trialSlotId,
                 ),
             )
         }
         val received = session.receivedParts.mapTo(mutableSetOf()) { it.number }
-        uploadDao.upsert(UploadTask(video.id, session.id, session.receivedBytes, file.length(), "UPLOADING", null))
+        var uploaded = session.receivedBytes
+        video = video.copy(publicUrl = session.video.publicUrl, publicToken = session.video.publicToken)
+        videoDao.upsert(video.copy(uploadState = "UPLOADING", status = "UPLOADING"))
+        uploadDao.upsert(UploadTask(video.id, session.id, uploaded, file.length(), "UPLOADING", null))
         RandomAccessFile(file, "r").use { source ->
             for (number in missingPartNumbers(file.length(), session.partSizeBytes, received)) {
                 val offset = number.toLong() * session.partSizeBytes
@@ -188,11 +215,12 @@ class SyncRepository(
                     bytes.sha256(),
                     bytes.toRequestBody("application/octet-stream".toMediaType()),
                 )
-                val uploaded = offset + length
+                uploaded = (uploaded + length).coerceAtMost(file.length())
                 uploadDao.upsert(UploadTask(video.id, session.id, uploaded, file.length(), "UPLOADING", null))
             }
         }
         uploadDao.upsert(UploadTask(video.id, session.id, file.length(), file.length(), "VERIFYING", null))
+        videoDao.upsert(video.copy(uploadState = "VERIFYING"))
         val completed = api.completeUpload(session.id)
         videoDao.upsert(
             video.copy(
@@ -210,8 +238,10 @@ class SyncRepository(
 
     suspend fun pendingProcessing() = videoDao.pendingProcessing()
     suspend fun pendingUploads() = videoDao.pendingUploads()
+    suspend fun hasUploadSession(videoId: String) = uploadDao.get(videoId)?.uploadId != null
 
     suspend fun deleteRemote(videoId: String) = withContext(Dispatchers.IO) {
+        if (BuildConfig.LOCAL_ONLY) return@withContext Unit
         val response = api.deleteVideo(videoId)
         if (!response.isSuccessful && response.code() != 404) {
             throw HttpException(response)
@@ -223,7 +253,8 @@ class SyncRepository(
     }
 
     suspend fun cleanup(retentionDays: Int) = withContext(Dispatchers.IO) {
-        if (retentionDays == 0) return@withContext
+        // En la edición local el teléfono es la única copia: nunca se borra solo.
+        if (retentionDays == 0 || BuildConfig.LOCAL_ONLY) return@withContext
         val before = Instant.now().minus(retentionDays.toLong(), ChronoUnit.DAYS).toString()
         videoDao.cleanupCandidates(before).forEach { video ->
             video.originalPath?.let(::File)?.delete()
@@ -232,8 +263,15 @@ class SyncRepository(
         }
     }
 
-    suspend fun noteRetry(videoId: String, error: String) {
-        videoDao.get(videoId)?.let { videoDao.upsert(it.copy(retryCount = it.retryCount + 1, lastError = error.take(180))) }
+    suspend fun noteRetry(videoId: String, error: String, permanent: Boolean) {
+        val state = if (permanent) "FAILED" else "PENDING"
+        videoDao.get(videoId)?.let {
+            videoDao.upsert(it.copy(
+                status = "PENDING_UPLOAD", uploadState = state,
+                retryCount = it.retryCount + 1, lastError = error.take(180),
+            ))
+        }
+        uploadDao.get(videoId)?.let { uploadDao.upsert(it.copy(state = state, lastError = error.take(180))) }
     }
 
     private suspend fun fail(video: LocalVideo, message: String): Boolean {
@@ -277,14 +315,20 @@ class SyncCoordinator(private val context: Context, private val preferences: Ope
     suspend fun enqueueUpload(videoId: String) {
         val allowMobile = preferences.uploadOnMobileData.first()
         val constraints = Constraints.Builder()
-            .setRequiredNetworkType(if (allowMobile) NetworkType.CONNECTED else NetworkType.UNMETERED)
+            .setRequiredNetworkType(
+                when {
+                    BuildConfig.LOCAL_ONLY -> NetworkType.NOT_REQUIRED
+                    allowMobile -> NetworkType.CONNECTED
+                    else -> NetworkType.UNMETERED
+                },
+            )
             .build()
         val request = OneTimeWorkRequestBuilder<UploadWorker>()
             .setInputData(androidx.work.workDataOf(VIDEO_ID to videoId))
             .setConstraints(constraints)
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
             .build()
-        workManager.enqueueUniqueWork("upload-$videoId", ExistingWorkPolicy.REPLACE, request)
+        workManager.enqueueUniqueWork("upload-$videoId", ExistingWorkPolicy.KEEP, request)
     }
 
     fun scheduleCleanup() {
@@ -319,9 +363,12 @@ class UploadWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         val repository = (applicationContext as Cabina360Application).container.syncRepository
         return try {
             if (repository.upload(id)) Result.success() else Result.failure()
-        } catch (error: Throwable) {
-            repository.noteRetry(id, error.message ?: "Error temporal de sincronización")
-            if (error is HttpException && isPermanentUploadError(error.code())) Result.failure()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            val permanent = error is HttpException && isPermanentUploadError(error.code())
+            repository.noteRetry(id, error.message ?: "Error temporal de sincronización", permanent)
+            if (permanent) Result.failure()
             else Result.retry()
         }
     }
@@ -355,3 +402,14 @@ internal fun markTemporalRendered(configJson: String): String = runCatching {
     val config = Json.parseToJsonElement(configJson).jsonObject
     JsonObject(config + ("temporal_rendered" to JsonPrimitive(true))).toString()
 }.getOrDefault(configJson)
+
+/** Marca un video como guardado en el teléfono (edición local): listo para reproducir, sin enlace ni red. */
+internal fun LocalVideo.savedLocally(sizeBytes: Long, at: Instant): LocalVideo = copy(
+    status = "READY",
+    uploadState = "UPLOADED",
+    uploadedAt = at.toString(),
+    sizeBytes = sizeBytes,
+    publicUrl = null,
+    publicToken = null,
+    lastError = null,
+)

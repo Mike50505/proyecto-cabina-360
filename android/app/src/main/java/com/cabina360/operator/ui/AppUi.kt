@@ -2,8 +2,6 @@
 
 package com.cabina360.operator.ui
 
-import android.content.Intent
-import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -76,6 +74,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -103,10 +103,14 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.cabina360.operator.AppContainer
 import com.cabina360.operator.BuildConfig
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.material.icons.filled.Refresh
 import com.cabina360.operator.data.local.LocalEvent
 import com.cabina360.operator.data.remote.EventSettingsDto
 import com.cabina360.operator.data.remote.SessionProfile
 import com.cabina360.operator.data.remote.SubscriptionDto
+import com.cabina360.operator.data.security.RecordingAccess
+import com.cabina360.operator.data.security.RecordingStatus
 import com.cabina360.operator.ui.theme.LocalCabinaExtraColors
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
@@ -119,12 +123,14 @@ import kotlinx.serialization.json.Json
 @Composable
 fun AppRoot(container: AppContainer, auth: AuthViewModel, authState: AuthState) {
     val language by container.preferences.language.collectAsStateWithLifecycle(initialValue = "es")
+    var introFinished by rememberSaveable { mutableStateOf(false) }
     CompositionLocalProvider(LocalAppLanguage provides if (language == "en") AppLanguage.EN else AppLanguage.ES) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            when (authState) {
-                AuthState.Loading -> LoadingScreen()
-                AuthState.SignedOut -> LoginScreen(auth)
-                is AuthState.SignedIn -> MainShell(container, auth, authState.profile)
+            when {
+                !introFinished || authState is AuthState.Loading ->
+                    BrandSplash(introFinished) { introFinished = true }
+                authState is AuthState.SignedOut -> LoginScreen(auth)
+                authState is AuthState.SignedIn -> MainShell(container, auth, authState.profile)
             }
         }
     }
@@ -140,7 +146,7 @@ private fun AppMark(size: Int = 76) {
             .background(Color.White),
         contentAlignment = Alignment.Center,
     ) {
-        BrandMark(Modifier.size((size * 0.82f).dp), halo = Color.White)
+        BrandMark(Modifier.size((size * 0.82f).dp))
     }
 }
 
@@ -159,6 +165,11 @@ private fun PasswordToggle(visible: Boolean, onToggle: () -> Unit) {
 private fun LoginScreen(viewModel: AuthViewModel) {
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
+    LaunchedEffect(Unit) {
+        // La app propone el último usuario que entró (sin pisar lo que ya se haya escrito).
+        val last = viewModel.lastEmail()
+        if (email.isBlank()) email = last
+    }
     var passwordVisible by remember { mutableStateOf(false) }
     var showReset by remember { mutableStateOf(false) }
     var showRegister by remember { mutableStateOf(false) }
@@ -181,7 +192,6 @@ private fun LoginScreen(viewModel: AuthViewModel) {
             BrandLogo(
                 modifier = Modifier.fillMaxWidth(0.78f),
                 textColor = MaterialTheme.colorScheme.onBackground,
-                halo = MaterialTheme.colorScheme.background,
             )
             Spacer(Modifier.height(14.dp))
             Text(
@@ -392,6 +402,9 @@ private val destinations = listOf(
     Destination("help", Icons.Outlined.HelpOutline, Icons.Default.HelpOutline),
 )
 
+/** La edición local no tiene suscripción: la pestaña Plan solo existe con servidor. */
+private val tabs = if (BuildConfig.LOCAL_ONLY) destinations.filter { it.route != "plan" } else destinations
+
 @Composable
 private fun Destination.label(): String = when (route) {
     "home" -> tr("Eventos", "Events")
@@ -409,11 +422,11 @@ private fun MainShell(container: AppContainer, auth: AuthViewModel, profile: Ses
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets(0),
         bottomBar = {
-            if (route in destinations.map { it.route }) {
+            if (route in tabs.map { it.route }) {
                 Column {
                     HorizontalDivider(thickness = 0.5.dp, color = LocalCabinaExtraColors.current.separator)
                     NavigationBar(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.97f), tonalElevation = 0.dp) {
-                        destinations.forEach { destination ->
+                        tabs.forEach { destination ->
                             val selected = route == destination.route
                             NavigationBarItem(
                                 selected = selected,
@@ -490,7 +503,7 @@ private fun MainShell(container: AppContainer, auth: AuthViewModel, profile: Ses
             composable("account") {
                 AccountScreen(container, auth, profile, onHelp = { nav.navigate("help") }) { auth.logout() }
             }
-            composable("help") { HelpScreen() }
+            composable("help") { HelpScreen(container) }
         }
     }
 }
@@ -517,6 +530,8 @@ private fun HomeScreen(
     var query by remember { mutableStateOf("") }
     var statusFilter by remember { mutableStateOf(EventStatusFilter.ALL) }
     val visibleEvents = filterEvents(events, query, statusFilter)
+    val recording by container.offlineAccess.recordingStatus.collectAsStateWithLifecycle(initialValue = null as RecordingStatus?)
+    val recordingMessage = recording?.message()
     PullToRefreshBox(isRefreshing = refreshing, onRefresh = { vm.refresh() }, modifier = Modifier.fillMaxSize()) {
         LazyColumn(
             Modifier.fillMaxSize(),
@@ -526,11 +541,18 @@ private fun HomeScreen(
             item(key = "title") {
                 LargeTitle(
                     title = tr("Eventos", "Events"),
-                    subtitle = tr("Hola, $firstName", "Hello, $firstName"),
+                    subtitle = if (BuildConfig.LOCAL_ONLY) {
+                        tr("Guardados en este teléfono", "Saved on this phone")
+                    } else {
+                        "${greetingFor(java.time.LocalTime.now().hour, LocalAppLanguage.current == AppLanguage.EN)}, $firstName"
+                    },
                     trailing = {
                         SecondaryButton(tr("Nuevo", "New"), onCreate, icon = Icons.Default.Add)
                     },
                 )
+            }
+            recordingMessage?.let { message ->
+                item(key = "plan-status") { InlineMessage(message, tone = BadgeTone.INFO) }
             }
             item(key = "search") {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 4.dp)) {
@@ -542,7 +564,14 @@ private fun HomeScreen(
                     )
                 }
             }
-            error?.let { message -> item(key = "error") { InlineMessage(message, tone = BadgeTone.WARNING) } }
+            error?.let { message ->
+                item(key = "error") {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        InlineMessage(message, tone = BadgeTone.WARNING)
+                        SecondaryButton(tr("Reintentar", "Retry"), { vm.refresh() }, Modifier.fillMaxWidth(), enabled = !refreshing, icon = Icons.Default.Refresh)
+                    }
+                }
+            }
             when {
                 events.isEmpty() && refreshing -> item(key = "loading") {
                     Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
@@ -551,10 +580,17 @@ private fun HomeScreen(
                     EmptyState(
                         icon = Icons.Outlined.Videocam,
                         title = tr("Tu primer evento empieza aquí", "Your first event starts here"),
-                        message = tr(
-                            "Crea el evento, elige el efecto y la música, y la app guarda y sincroniza cada video.",
-                            "Create the event, pick the effect and music, and the app saves and syncs every video.",
-                        ),
+                        message = if (BuildConfig.LOCAL_ONLY) {
+                            tr(
+                                "Crea el evento, elige el efecto y la música, y la app guarda cada video en este teléfono.",
+                                "Create the event, pick the effect and music, and the app saves every video on this phone.",
+                            )
+                        } else {
+                            tr(
+                                "Crea el evento, elige el efecto y la música, y la app guarda y sincroniza cada video.",
+                                "Create the event, pick the effect and music, and the app saves and syncs every video.",
+                            )
+                        },
                         action = { PrimaryButton(tr("Crear evento", "Create event"), onCreate, icon = Icons.Default.Add) },
                     )
                 }
@@ -589,6 +625,7 @@ internal enum class EventStatusFilter {
 internal fun filterEvents(events: List<LocalEvent>, query: String, status: EventStatusFilter): List<LocalEvent> {
     val normalizedQuery = query.trim().lowercase()
     return events.filter { event ->
+        if (event.status in setOf("DELETED", "PENDING_DELETE")) return@filter false
         val matchesQuery = normalizedQuery.isBlank() ||
             event.name.lowercase().contains(normalizedQuery) ||
             event.typeName.lowercase().contains(normalizedQuery)
@@ -653,7 +690,8 @@ private val eventSettingsJson = Json { ignoreUnknownKeys = true }
 private fun SubscriptionScreen(container: AppContainer) {
     val vm: SubscriptionViewModel = viewModel(factory = AppViewModelFactory(container))
     val state by vm.state.collectAsStateWithLifecycle()
-    PullToRefreshBox(isRefreshing = state.loading && state.data != null, onRefresh = { vm.refresh() }, modifier = Modifier.fillMaxSize()) {
+    val recording by container.offlineAccess.recordingStatus.collectAsStateWithLifecycle(initialValue = null as RecordingStatus?)
+    PullToRefreshBox(isRefreshing = state.loading && (state.data != null || state.store != null), onRefresh = { vm.refresh() }, modifier = Modifier.fillMaxSize()) {
         LazyColumn(
             Modifier.fillMaxSize(),
             contentPadding = rootContentPadding(),
@@ -662,7 +700,7 @@ private fun SubscriptionScreen(container: AppContainer) {
             item { LargeTitle(tr("Plan", "Plan")) }
             val data = state.data
             when {
-                data != null -> subscriptionContent(data)
+                data != null -> subscriptionContent(data, recording)
                 state.loading -> item { Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() } }
                 else -> item {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -671,11 +709,18 @@ private fun SubscriptionScreen(container: AppContainer) {
                     }
                 }
             }
+            if (state.data != null) state.error?.let { message ->
+                item(key = "plan-refresh-error") { InlineMessage(message, tone = BadgeTone.INFO) }
+            }
+            paidPlans(state.store)
         }
     }
 }
 
-private fun androidx.compose.foundation.lazy.LazyListScope.subscriptionContent(subscription: SubscriptionDto) {
+private fun androidx.compose.foundation.lazy.LazyListScope.subscriptionContent(
+    subscription: SubscriptionDto,
+    recording: RecordingStatus?,
+) {
     item {
         Box(
             Modifier
@@ -686,7 +731,14 @@ private fun androidx.compose.foundation.lazy.LazyListScope.subscriptionContent(s
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
-                    (if (subscription.grantsAccess) tr("Activo", "Active") else subscription.status).uppercase(),
+                    when {
+                        recording?.access == RecordingAccess.VERIFY_PLAN -> tr("Verifica tu plan", "Verify your plan")
+                        recording?.access == RecordingAccess.PLAN_EXPIRED -> tr("Plan vencido", "Plan expired")
+                        recording?.access == RecordingAccess.PLAN_INACTIVE -> tr("Plan inactivo", "Inactive plan")
+                        subscription.status == "TRIAL" -> tr("En prueba", "Trial")
+                        subscription.grantsAccess -> tr("Activo", "Active")
+                        else -> subscription.status
+                    }.uppercase(),
                     color = Color.White.copy(alpha = 0.85f),
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.SemiBold,
@@ -696,6 +748,13 @@ private fun androidx.compose.foundation.lazy.LazyListScope.subscriptionContent(s
                 subscription.expiresAt?.let {
                     Text(tr("Vigente hasta ${it.take(10)}", "Valid until ${it.take(10)}"), color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.bodySmall)
                 }
+            }
+        }
+    }
+    if (recording != null && (!recording.canRecord || recording.trialLimit > 0)) {
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                recording.message()?.let { InlineMessage(it, tone = BadgeTone.INFO) }
             }
         }
     }
@@ -762,7 +821,7 @@ private fun AccountScreen(container: AppContainer, auth: AuthViewModel, profile:
         verticalArrangement = Arrangement.spacedBy(24.dp),
     ) {
         item { LargeTitle(tr("Cuenta", "Account")) }
-        item {
+        if (!BuildConfig.LOCAL_ONLY) item {
             CabinaCard(onClick = { editProfile = true }) {
                 Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     Box(
@@ -787,13 +846,13 @@ private fun AccountScreen(container: AppContainer, auth: AuthViewModel, profile:
                 }
             }
         }
-        item {
+        if (!BuildConfig.LOCAL_ONLY) item {
             GroupedSection {
                 row { GroupedRow(tr("Editar perfil", "Edit profile"), icon = Icons.Default.Person, iconColor = TileColors.Blue, onClick = { editProfile = true }) }
                 row { GroupedRow(tr("Cambiar contraseña", "Change password"), icon = Icons.Default.Key, iconColor = TileColors.Gray, onClick = { changePassword = true }) }
             }
         }
-        item {
+        if (!BuildConfig.LOCAL_ONLY) item {
             GroupedSection(
                 header = tr("Sincronización", "Sync"),
                 footer = tr("Solo se borran del teléfono los videos que el servidor ya confirmó.", "Only videos already confirmed by the server are removed from the phone."),
@@ -833,7 +892,7 @@ private fun AccountScreen(container: AppContainer, auth: AuthViewModel, profile:
                 }
             }
         }
-        item {
+        if (!BuildConfig.LOCAL_ONLY) item {
             GroupedSection(
                 header = tr("Kiosco", "Kiosk"),
                 footer = tr("El nombre del evento se muestra automáticamente en el kiosco.", "The event name is shown automatically in the kiosk."),
@@ -870,7 +929,7 @@ private fun AccountScreen(container: AppContainer, auth: AuthViewModel, profile:
                 row { GroupedRow(tr("Ayuda y preguntas frecuentes", "Help and FAQ"), icon = Icons.Default.HelpOutline, iconColor = TileColors.Teal, onClick = onHelp) }
             }
         }
-        item {
+        if (!BuildConfig.LOCAL_ONLY) item {
             GroupedSection {
                 row {
                     Box(Modifier.fillMaxWidth().defaultMinSize(minHeight = 50.dp).pressable { confirmLogout = true }, contentAlignment = Alignment.Center) {
@@ -997,9 +1056,26 @@ private val helpQuestions = listOf(
     HelpQuestion("¿Dónde encuentra el invitado su video?", "Where does a guest find their video?", "Al terminar cada video aparece su QR. También puedes mostrar el QR general del evento con todos los videos.", "Each video shows its QR when it is ready. You can also show the event QR with every video."),
 )
 
+/** En la edición local no hay subidas ni QR: solo aplican estas preguntas. */
+private val localHelpQuestions = listOf(
+    HelpQuestion(
+        "¿Puedo grabar sin internet?",
+        "Can I record offline?",
+        "Sí. Todo ocurre en el teléfono: el video se graba, se aplican los efectos y se guarda aquí. No necesita internet ni cuenta.",
+        "Yes. Everything happens on the phone: the video is recorded, effects are applied and it is saved here. No internet or account needed.",
+    ),
+    helpQuestions[2],
+)
+
 @Composable
-private fun HelpScreen() {
+private fun HelpScreen(container: AppContainer) {
     val context = LocalContext.current
+    val store by produceState(container.storeRepository.cached(), container) {
+        if (!BuildConfig.LOCAL_ONLY) {
+            runCatching { container.storeRepository.refresh() }.onSuccess { value = it }
+        }
+    }
+    val number = store?.whatsapp ?: BuildConfig.WHATSAPP_NUMBER
     val language = LocalAppLanguage.current
     var expanded by remember { mutableStateOf<String?>(null) }
     LazyColumn(
@@ -1021,16 +1097,12 @@ private fun HelpScreen() {
                     PrimaryButton(
                         text = tr("Contactar por WhatsApp", "Contact on WhatsApp"),
                         onClick = {
-                            val number = BuildConfig.WHATSAPP_NUMBER
-                            if (number.isNotBlank()) {
-                                val message = Uri.encode("Hola, necesito ayuda con bingla360")
-                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$number?text=$message")))
-                            }
+                            openStoreWhatsApp(context, number, "Hola, necesito ayuda con bingla360.")
                         },
-                        enabled = BuildConfig.WHATSAPP_NUMBER.isNotBlank(),
+                        enabled = number.isNotBlank(),
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    if (BuildConfig.WHATSAPP_NUMBER.isBlank()) {
+                    if (number.isBlank()) {
                         Text(tr("El número de soporte aún no está configurado.", "The support number has not been configured yet."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
@@ -1038,7 +1110,7 @@ private fun HelpScreen() {
         }
         item {
             GroupedSection(header = tr("Preguntas frecuentes", "Frequently asked questions")) {
-                helpQuestions.forEach { question ->
+                (if (BuildConfig.LOCAL_ONLY) localHelpQuestions else helpQuestions).forEach { question ->
                     row {
                         val open = expanded == question.esQuestion
                         Column(
@@ -1067,16 +1139,6 @@ private fun HelpScreen() {
                     }
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun LoadingScreen(modifier: Modifier = Modifier) {
-    Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(18.dp)) {
-            AppMark(64)
-            CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
         }
     }
 }

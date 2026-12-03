@@ -3,6 +3,7 @@
 
 package com.cabina360.operator.ui
 
+import com.cabina360.operator.BuildConfig
 import com.cabina360.operator.data.video.VideoQuality
 import com.cabina360.operator.data.video.QualityPreset
 import com.cabina360.operator.data.capture.CaptureSettings
@@ -134,6 +135,7 @@ import com.cabina360.operator.AppContainer
 import com.cabina360.operator.data.capture.PendingCapture
 import com.cabina360.operator.data.local.LocalVideo
 import com.cabina360.operator.data.local.UploadTask
+import com.cabina360.operator.data.security.RecordingStatus
 import com.cabina360.operator.ui.editor.VisualTemplateOverlay
 import java.io.File
 import java.time.Instant
@@ -159,11 +161,17 @@ fun EventScreen(
     val event by vm.event.collectAsStateWithLifecycle()
     val videos by vm.videos.collectAsStateWithLifecycle()
     val uploads by vm.uploads.collectAsStateWithLifecycle()
+    val online by container.offlineAccess.online.collectAsStateWithLifecycle(initialValue = true)
     val videoActionId by vm.videoActionId.collectAsStateWithLifecycle()
     val videoActionError by vm.videoActionError.collectAsStateWithLifecycle()
     var showEventQr by remember { mutableStateOf(false) }
     var selectedVideoId by remember { mutableStateOf<String?>(null) }
     var deleteCandidate by remember { mutableStateOf<LocalVideo?>(null) }
+    var confirmDeleteEvent by remember { mutableStateOf(false) }
+    var confirmFinishEvent by remember { mutableStateOf(false) }
+    val finishingEvent by vm.finishingEvent.collectAsStateWithLifecycle()
+    val deletingEvent by vm.deletingEvent.collectAsStateWithLifecycle()
+    val recording by container.offlineAccess.recordingStatus.collectAsStateWithLifecycle(initialValue = null as RecordingStatus?)
     val currentEvent = event
     val selectedVideo = videos.firstOrNull { it.id == selectedVideoId }
     val settings = remember(currentEvent?.settingsJson) {
@@ -219,6 +227,50 @@ fun EventScreen(
             dismissButton = { TextButton({ deleteCandidate = null }) { Text(tr("Cancelar", "Cancel")) } },
         )
     }
+    if (confirmFinishEvent) {
+        AlertDialog(
+            onDismissRequest = { confirmFinishEvent = false },
+            title = { Text(tr("¿Finalizar este evento?", "Finish this event?")) },
+            text = {
+                Text(if (BuildConfig.LOCAL_ONLY) {
+                    tr("Se cerrará la grabación. Tus videos siguen guardados.", "Recording will close. Your videos remain saved.")
+                } else {
+                    tr(
+                        "Se cerrará la grabación y empezará el plazo de retención de la galería. Las entregas pendientes pueden completarse.",
+                        "Recording will close and the gallery retention period will begin. Pending deliveries can still finish.",
+                    )
+                })
+            },
+            confirmButton = {
+                TextButton(onClick = { confirmFinishEvent = false; vm.finishEvent() }) {
+                    Text(tr("Finalizar evento", "Finish event"))
+                }
+            },
+            dismissButton = { TextButton({ confirmFinishEvent = false }) { Text(tr("Cancelar", "Cancel")) } },
+        )
+    }
+    if (confirmDeleteEvent) {
+        AlertDialog(
+            onDismissRequest = { if (!deletingEvent) confirmDeleteEvent = false },
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = { Text(tr("¿Eliminar este evento?", "Delete this event?")) },
+            text = {
+                Text(
+                    if (BuildConfig.LOCAL_ONLY) {
+                        tr("Se borran el evento y sus videos de este teléfono. No se puede deshacer.", "The event and its videos are removed from this phone. This cannot be undone.")
+                    } else {
+                        tr("Se borran el evento y sus videos, y su enlace público deja de funcionar. No se puede deshacer.", "The event and its videos are deleted and its public link stops working. This cannot be undone.")
+                    },
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { confirmDeleteEvent = false; vm.deleteEvent(onBack) }, enabled = !deletingEvent) {
+                    Text(tr("Eliminar", "Delete"), color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = { TextButton({ confirmDeleteEvent = false }) { Text(tr("Cancelar", "Cancel")) } },
+        )
+    }
     videoActionError?.let { message ->
         AlertDialog(
             onDismissRequest = vm::clearVideoActionError,
@@ -254,12 +306,23 @@ fun EventScreen(
                     PrimaryButton(
                         text = tr("Grabar video", "Record video"),
                         onClick = onRecord,
+                        enabled = currentEvent?.status == "ACTIVE" && !finishingEvent && (BuildConfig.LOCAL_ONLY || recording?.canRecord == true),
                         icon = Icons.Default.Videocam,
                         modifier = Modifier.fillMaxWidth().height(56.dp),
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    recording?.message()?.let { InlineMessage(it, tone = BadgeTone.INFO) }
+                    // Sin servidor no hay enlace público: el QR y el kiosco no existen en la edición local.
+                    if (!BuildConfig.LOCAL_ONLY) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         SecondaryButton(tr("QR del evento", "Event QR"), { showEventQr = true }, Modifier.weight(1f), enabled = currentEvent != null, icon = Icons.Default.QrCode)
                         SecondaryButton(tr("Kiosco", "Kiosk"), onKiosk, Modifier.weight(1f), icon = Icons.Default.Tv)
+                    }
+                    if (currentEvent?.status == "ACTIVE") {
+                        SecondaryButton(
+                            if (finishingEvent) tr("Finalizando…", "Finishing…") else tr("Finalizar evento", "Finish event"),
+                            { confirmFinishEvent = true },
+                            Modifier.fillMaxWidth(),
+                            enabled = !finishingEvent,
+                        )
                     }
                 }
             }
@@ -275,7 +338,8 @@ fun EventScreen(
             item(key = "queue") {
                 val pendingCount = videos.count { it.deliveryStatus().stage in setOf(VideoDeliveryStage.PENDING, VideoDeliveryStage.UPLOADING, VideoDeliveryStage.PROCESSING) }
                 val retryableCount = videos.count { it.processingState == "FAILED" || it.uploadState == "FAILED" }
-                val activeUploads = uploads.filter { it.state == "UPLOADING" }
+                val eventVideoIds = videos.mapTo(hashSetOf()) { it.id }
+                val activeUploads = uploads.filter { online && it.state == "UPLOADING" && it.videoId in eventVideoIds }
                 if (pendingCount > 0 || retryableCount > 0) {
                     DeliveryQueueCard(
                         pendingCount = pendingCount,
@@ -311,12 +375,38 @@ fun EventScreen(
                 VideoRow(
                     video = video,
                     upload = uploads.firstOrNull { it.videoId == video.id },
+                    online = online,
                     working = videoActionId == video.id,
                     onOpen = { selectedVideoId = video.id },
                     onAccept = { vm.approveVideo(video.id) },
                     onDelete = { deleteCandidate = video },
                     onRetry = { vm.retryVideo(video.id) },
                 )
+            }
+            item(key = "delete-event") {
+                // Regla de dominio: no se elimina un evento con videos aún en proceso o por revisar.
+                val busy = videos.any {
+                    it.deliveryStatus().stage in setOf(
+                        VideoDeliveryStage.PENDING, VideoDeliveryStage.UPLOADING,
+                        VideoDeliveryStage.PROCESSING, VideoDeliveryStage.REVIEW,
+                    )
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 8.dp)) {
+                    SecondaryButton(
+                        tr("Eliminar evento", "Delete event"),
+                        { confirmDeleteEvent = true },
+                        Modifier.fillMaxWidth(),
+                        enabled = !busy && !deletingEvent,
+                        tint = MaterialTheme.colorScheme.error,
+                    )
+                    if (busy) {
+                        Text(
+                            tr("Espera a que terminen los videos en proceso para poder eliminar el evento.", "Wait for videos in progress to finish before deleting the event."),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
             }
         }
     }
@@ -435,6 +525,7 @@ private fun VideoDeliveryStage.tone(): BadgeTone = when (this) {
 private fun VideoRow(
     video: LocalVideo,
     upload: UploadTask?,
+    online: Boolean,
     working: Boolean,
     onOpen: () -> Unit,
     onAccept: () -> Unit,
@@ -471,9 +562,12 @@ private fun VideoRow(
                         Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                     }
                 }
-                StatusBadge(delivery.label, delivery.stage.tone())
+                val label = if (!online && delivery.stage == VideoDeliveryStage.UPLOADING) {
+                    tr("En espera de conexión", "Waiting for connection")
+                } else delivery.label
+                StatusBadge(label, delivery.stage.tone())
             }
-            DeliveryProgress(video, upload)
+            DeliveryProgress(video, upload, online = online)
             if (publicUrl != null && delivery.stage == VideoDeliveryStage.READY) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     SecondaryButton("QR", { showQr = true }, Modifier.weight(1f), icon = Icons.Default.QrCode)
@@ -495,12 +589,14 @@ private fun VideoRow(
 }
 
 @Composable
-private fun DeliveryProgress(video: LocalVideo, upload: UploadTask?, onDark: Boolean = false) {
+private fun DeliveryProgress(video: LocalVideo, upload: UploadTask?, onDark: Boolean = false, online: Boolean = true) {
     val delivery = video.deliveryStatus()
     if (delivery.stage in setOf(VideoDeliveryStage.REVIEW, VideoDeliveryStage.READY, VideoDeliveryStage.EXPIRED, VideoDeliveryStage.ERROR)) return
     val secondary = if (onDark) Color.White.copy(alpha = 0.75f) else MaterialTheme.colorScheme.onSurfaceVariant
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (delivery.stage == VideoDeliveryStage.UPLOADING && upload != null && upload.totalBytes > 0) {
+        if (delivery.stage in setOf(VideoDeliveryStage.UPLOADING, VideoDeliveryStage.PENDING) &&
+            upload != null && upload.totalBytes > 0
+        ) {
             val progress = (upload.bytesUploaded.toFloat() / upload.totalBytes.toFloat()).coerceIn(0f, 1f)
             LinearProgressIndicator(
                 progress = { progress },
@@ -508,12 +604,19 @@ private fun DeliveryProgress(video: LocalVideo, upload: UploadTask?, onDark: Boo
                 trackColor = LocalCabinaExtraColors.current.fill,
                 drawStopIndicator = {},
             )
-            Text(tr("Subiendo ${progress.times(100).toInt()} %", "Uploading ${progress.times(100).toInt()}%"), style = MaterialTheme.typography.bodySmall, color = secondary)
+            val percent = progress.times(100).toInt()
+            val label = if (online && delivery.stage == VideoDeliveryStage.UPLOADING) {
+                tr("Subiendo $percent %", "Uploading $percent%")
+            } else {
+                tr("$percent % enviado · en espera de conexión", "$percent% sent · waiting for connection")
+            }
+            Text(label, style = MaterialTheme.typography.bodySmall, color = secondary)
         } else {
             LinearProgressIndicator(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape), trackColor = LocalCabinaExtraColors.current.fill)
             Text(
                 when {
                     video.processingState in setOf("PENDING", "PROCESSING") -> tr("Aplicando efectos y música en el teléfono…", "Applying effects and music on the phone…")
+                    video.uploadState == "PENDING" && BuildConfig.LOCAL_ONLY -> tr("Guardando en el teléfono…", "Saving on the phone…")
                     video.uploadState == "PENDING" -> tr("Esperando conexión para subir…", "Waiting for a connection to upload…")
                     video.uploadState == "UPLOADED" -> tr("Subido. El servidor está terminando el video…", "Uploaded. The server is finishing the video…")
                     else -> tr("Preparando la entrega…", "Preparing delivery…")
@@ -604,6 +707,8 @@ fun CameraScreen(container: AppContainer, eventId: String, presetId: String? = n
     val state by vm.state.collectAsStateWithLifecycle()
     val uploads by container.uploadTasks.collectAsStateWithLifecycle(initialValue = emptyList())
     val currentUpload = uploads.firstOrNull { it.videoId == state.video?.id }
+    val recording by container.offlineAccess.recordingStatus.collectAsStateWithLifecycle(initialValue = null as RecordingStatus?)
+    val mayRecord = BuildConfig.LOCAL_ONLY || recording?.canRecord == true
     var showWhatsApp by remember { mutableStateOf(false) }
     var showFinalVideo by remember { mutableStateOf(false) }
     var permissionsGranted by remember {
@@ -626,7 +731,9 @@ fun CameraScreen(container: AppContainer, eventId: String, presetId: String? = n
 
     val startCapture: () -> Unit = {
         val capture = videoCapture
-        if (capture == null) {
+        if (!mayRecord) {
+            cameraError = null // El estado del plan se muestra junto a los controles.
+        } else if (capture == null) {
             cameraError = "La cámara todavía se está preparando."
         } else {
             vm.begin { pending ->
@@ -718,10 +825,11 @@ fun CameraScreen(container: AppContainer, eventId: String, presetId: String? = n
         }
     }
 
-    LaunchedEffect(state.phase, state.settings.motion_sensor_enabled, state.settings.capture_mode, permissionsGranted, videoCapture, screenResumed) {
+    LaunchedEffect(state.phase, state.settings.motion_sensor_enabled, state.settings.capture_mode, permissionsGranted, videoCapture, screenResumed, mayRecord) {
         val detector = container.motionDetectionService
         if (
             state.phase == CapturePhase.READY &&
+            mayRecord &&
             state.settings.motion_sensor_enabled &&
             state.settings.capture_mode == "360" &&
             permissionsGranted &&
@@ -923,10 +1031,17 @@ fun CameraScreen(container: AppContainer, eventId: String, presetId: String? = n
                     onRetake = vm::retake,
                     working = state.working,
                     error = state.error,
-                    footnote = tr(
-                        "Muéstraselo al invitado. Al aceptarlo se sube y aparece su QR.",
-                        "Show it to the guest. Accepting uploads it and shows its QR.",
-                    ),
+                    footnote = if (BuildConfig.LOCAL_ONLY) {
+                        tr(
+                            "Muéstraselo al invitado. Al aceptarlo queda guardado en este teléfono.",
+                            "Show it to the guest. Accepting saves it on this phone.",
+                        )
+                    } else {
+                        tr(
+                            "Muéstraselo al invitado. Al aceptarlo se sube y aparece su QR.",
+                            "Show it to the guest. Accepting uploads it and shows its QR.",
+                        )
+                    },
                 )
             }
         }
@@ -958,7 +1073,13 @@ fun CameraScreen(container: AppContainer, eventId: String, presetId: String? = n
                 PrimaryButton(tr("Permitir", "Allow"), { permissionLauncher.launch(arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)) })
             }
         }
-        val showShutter = permissionsGranted && state.phase in setOf(CapturePhase.READY, CapturePhase.ERROR, CapturePhase.RECORDING)
+        val showShutter = permissionsGranted &&
+            (state.phase == CapturePhase.RECORDING || mayRecord && state.phase in setOf(CapturePhase.READY, CapturePhase.ERROR))
+        if (!mayRecord && state.phase == CapturePhase.READY) {
+            recording?.message()?.let {
+                InlineMessage(it, modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(24.dp))
+            }
+        }
         val formatNotice = activeFormat?.takeIf { it.downgraded }?.let {
             tr(
                 "Este teléfono no permite ${state.settings.resolution} a ${state.settings.frame_rate} fps con este lente: se graba en ${it.resolution} a ${it.frameRate} fps.",
@@ -1107,8 +1228,8 @@ private fun FinalVideoProcessingOverlay(
         else -> {
             title = tr("Esperando conexión", "Waiting for a connection")
             detail = tr(
-                "Este efecto se genera en el servidor. Puedes continuar; el video se enviará solo.",
-                "This effect is rendered on the server. You can continue; the video will be sent automatically.",
+                "Este efecto se genera en el servidor. Si aceptas la toma, se enviará cuando haya conexión.",
+                "This effect is rendered on the server. Accept the recording to send it when connected.",
             )
         }
     }
@@ -1154,7 +1275,7 @@ private fun FinalVideoProcessingOverlay(
                 onClick = onContinue,
                 enabled = !working && !saving,
                 colors = ButtonDefaults.textButtonColors(contentColor = Color.White),
-            ) { Text(tr("Continuar sin esperar", "Continue without waiting")) }
+            ) { Text(tr("Aceptar sin esperar", "Accept without waiting")) }
         }
     }
 }

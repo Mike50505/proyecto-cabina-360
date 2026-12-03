@@ -2,6 +2,16 @@ package com.cabina360.operator.data.remote
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.KSerializer
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.serializer
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonDecoder
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import com.cabina360.operator.data.video.OverlayTemplate
 import com.cabina360.operator.data.presets.SpeedSegment
 
@@ -132,13 +142,16 @@ import com.cabina360.operator.data.presets.SpeedSegment
 @Serializable data class UploadCreateRequest(
     @SerialName("video_uuid") val videoUuid: String,
     @SerialName("event_uuid") val eventUuid: String,
-    @SerialName("public_video_token") val publicVideoToken: String,
+    @SerialName("public_video_token") val publicVideoToken: String?,
     @SerialName("original_filename") val originalFilename: String,
     @SerialName("size_bytes") val sizeBytes: Long,
     val sha256: String,
     @SerialName("mime_type") val mimeType: String = "video/mp4",
     @SerialName("duration_ms") val durationMs: Long,
     @SerialName("processing_config") val processingConfig: UploadProcessingConfigDto = UploadProcessingConfigDto(),
+    @SerialName("capture_grant") val captureGrant: String? = null,
+    @SerialName("captured_at") val capturedAt: String? = null,
+    @SerialName("trial_slot") val trialSlot: String? = null,
 )
 @Serializable data class UploadProcessingConfigDto(
     @SerialName("effect_mode") val effectMode: String = "NORMAL",
@@ -195,8 +208,26 @@ import com.cabina360.operator.data.presets.SpeedSegment
     @SerialName("max_storage_bytes") val maxStorageBytes: Long,
     @SerialName("max_devices") val maxDevices: Int,
     @SerialName("branding_enabled") val brandingEnabled: Boolean,
-    val features: List<String> = emptyList(),
+    @Serializable(with = PlanFeaturesSerializer::class) val features: List<String> = emptyList(),
+    @SerialName("billing_days") val billingDays: Int = 30,
 )
+
+internal object PlanFeaturesSerializer : KSerializer<List<String>> {
+    private val list = ListSerializer(String.serializer())
+    override val descriptor = list.descriptor
+    override fun serialize(encoder: Encoder, value: List<String>) = encoder.encodeSerializableValue(list, value)
+
+    override fun deserialize(decoder: Decoder): List<String> =
+        when (val value = (decoder as JsonDecoder).decodeJsonElement()) {
+            is JsonArray -> value.filterIsInstance<JsonPrimitive>().filter { it.isString }.map { it.content }
+            is JsonObject -> value.filterValues { (it as? JsonPrimitive)?.booleanOrNull == true }
+                .keys.map { it.replace('_', ' ') }
+            else -> emptyList()
+        }
+}
+
+@Serializable data class StoreDto(val whatsapp: String = "", val plans: List<PlanDto> = emptyList())
+@Serializable data class CatalogAssetDto(val filename: String, val kind: String, val title: String, val category: String)
 @Serializable data class SubscriptionDto(
     val id: String? = null,
     val status: String,
@@ -211,6 +242,13 @@ import com.cabina360.operator.data.presets.SpeedSegment
 @Serializable data class ApiErrorEnvelope(val error: ApiErrorBody)
 @Serializable data class ApiErrorBody(val code: String, val message: String)
 
-data class SessionProfile(val user: UserDto, val operator: OperatorDto)
+@Serializable data class SessionProfile(val user: UserDto, val operator: OperatorDto)
 
 @Serializable data class ProfileResponse(val user: UserDto, val operator: OperatorDto)
+
+@Serializable data class InstallationRequest(@SerialName("installation_id") val installationId: String)
+@Serializable data class OfflineAccessResponse(
+    val grant: String,
+    @SerialName("public_key") val publicKey: String,
+    val subscription: SubscriptionDto,
+)

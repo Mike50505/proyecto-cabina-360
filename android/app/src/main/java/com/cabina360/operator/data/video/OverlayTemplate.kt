@@ -1,6 +1,7 @@
 package com.cabina360.operator.data.video
 
 import android.content.Context
+import com.cabina360.operator.data.remote.CatalogAssetDto
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -251,19 +252,29 @@ data class DesignAssets(
 object OverlayAssetRepository {
     private val stickerLabels = listOf("Corona", "Regalo", "Moño", "Globos", "Globo estrella", "Estrellas", "Pastel", "Confeti", "Guirnalda", "Globos corazón")
 
-    fun load(context: Context): DesignAssets {
+    fun load(context: Context, catalog: List<CatalogAssetDto> = emptyList()): DesignAssets {
         val installedFrames = list(context, "design/frames").toSet()
+        val remote = catalog.filter { CatalogFiles.assetId(it.filename) != null }
+        val remoteFrames = remote.filter { it.kind == "FRAME" }
+            .groupBy { it.category.ifBlank { "Del catálogo" } }
+            .map { (category, frames) ->
+                FrameCategory(
+                    "catalog:$category", category, emptySet(),
+                    frames.map { FrameItem(it.filename, it.title) },
+                )
+            }
         return DesignAssets(
             fonts = list(context, "design/fonts").map { file ->
                 OverlayAsset(file, label(file), "design/fonts/$file", "Fuentes")
-            },
+            } + remote.filter { it.kind == "FONT" }.map { OverlayAsset(it.filename, it.title, null, it.category) },
             stickers = list(context, "design/stickers").mapIndexed { index, file ->
                 OverlayAsset(file, stickerLabels.getOrElse(index) { "Sticker ${index + 1}" }, "design/stickers/$file", "Fiesta")
+            } + remote.filter { it.kind == "STICKER" }.map {
+                OverlayAsset(it.filename, it.title, "design/stickers/${it.filename}", it.category)
             },
-            // Solo los que vienen en la app (si faltara un archivo, no se ofrece un marco vacío).
             frameCategories = FrameCatalog.categories
                 .map { category -> category.copy(frames = category.frames.filter { it.file in installedFrames }) }
-                .filter { it.frames.isNotEmpty() },
+                .filter { it.frames.isNotEmpty() } + remoteFrames,
         )
     }
 

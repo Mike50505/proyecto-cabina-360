@@ -7,7 +7,9 @@ import com.cabina360.operator.AppContainer
 import com.cabina360.operator.data.capture.CaptureSettings
 import com.cabina360.operator.data.capture.PendingCapture
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
@@ -51,6 +53,44 @@ class EventViewModel(private val container: AppContainer, private val eventId: S
 
     fun clearVideoActionError() { _videoActionError.value = null }
 
+    private val _finishingEvent = MutableStateFlow(false)
+    val finishingEvent = _finishingEvent.asStateFlow()
+
+    fun finishEvent() = viewModelScope.launch {
+        if (_finishingEvent.value) return@launch
+        _finishingEvent.value = true
+        try {
+            container.eventRepository.finish(eventId)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            _videoActionError.value = error.readableMessage("No se pudo finalizar el evento.")
+        } finally {
+            _finishingEvent.value = false
+        }
+    }
+
+    private val _deletingEvent = MutableStateFlow(false)
+    val deletingEvent = _deletingEvent.asStateFlow()
+
+    /** Elimina el evento y sus videos; `onDone` se llama solo si todo salió bien. */
+    fun deleteEvent(onDone: () -> Unit) = viewModelScope.launch {
+        _deletingEvent.value = true
+        _videoActionError.value = null
+        runCatching {
+            container.eventRepository.delete(eventId)
+            container.captureRepository.forgetEvent(eventId)
+        }.onSuccess { onDone() }
+            .onFailure {
+                _videoActionError.value = if (it is retrofit2.HttpException && it.code() == 403) {
+                    "Solo el propietario de la cuenta puede eliminar eventos."
+                } else {
+                    it.readableMessage("No se pudo eliminar el evento.")
+                }
+            }
+        _deletingEvent.value = false
+    }
+
     fun retryVideo(videoId: String) = viewModelScope.launch {
         _videoActionId.value = videoId
         _videoActionError.value = null
@@ -76,7 +116,8 @@ class EventViewModel(private val container: AppContainer, private val eventId: S
 internal suspend fun discardVideoEverywhere(container: AppContainer, videoId: String) {
     container.syncCoordinator.cancel(videoId)
     val video = container.captureRepository.observeVideo(videoId).first() ?: return
-    val reachedServer = video.uploadedAt != null || video.uploadState in setOf("UPLOADING", "UPLOADED") ||
+    val reachedServer = video.uploadedAt != null || container.syncRepository.hasUploadSession(video.id) ||
+        video.uploadState in setOf("UPLOADING", "VERIFYING", "UPLOADED") ||
         video.status in setOf("UPLOADED", "PROCESSING", "READY", "EXPIRED", "PENDING_DELETE")
     if (reachedServer) {
         try {
@@ -86,7 +127,7 @@ internal suspend fun discardVideoEverywhere(container: AppContainer, videoId: St
             // video no quede detenido a medias y el operador pueda intentarlo de nuevo.
             when {
                 video.processingState in setOf("PENDING", "PROCESSING") -> container.syncCoordinator.enqueueProcessing(video.id)
-                video.processingState == "COMPLETED" && video.uploadState in setOf("PENDING", "UPLOADING") ->
+                video.processingState == "COMPLETED" && video.uploadState in setOf("PENDING", "UPLOADING", "VERIFYING") ->
                     container.syncCoordinator.enqueueUpload(video.id)
             }
             throw error
@@ -160,15 +201,22 @@ class CaptureViewModel(
                 }
                 .onSuccess { capture ->
                     pending = capture
-                    val seconds = _state.value.settings.countdown_seconds
-                    if (seconds > 0) {
+                    var recordingStarted = false
+                    try {
+                        val seconds = _state.value.settings.countdown_seconds
                         for (remaining in seconds downTo 1) {
                             _state.value = _state.value.copy(phase = CapturePhase.COUNTDOWN, countdown = remaining, error = null)
                             delay(1_000)
                         }
+                        _state.value = _state.value.copy(phase = CapturePhase.RECORDING, countdown = null, elapsedMs = 0)
+                        onReadyToRecord(capture)
+                        recordingStarted = true
+                    } finally {
+                        if (!recordingStarted) withContext(NonCancellable) {
+                            pending = null
+                            container.captureRepository.discard(capture.id)
+                        }
                     }
-                    _state.value = _state.value.copy(phase = CapturePhase.RECORDING, countdown = null, elapsedMs = 0)
-                    onReadyToRecord(capture)
                 }
         }
     }

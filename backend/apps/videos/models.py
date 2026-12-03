@@ -7,6 +7,7 @@ from apps.operators.models import Operator
 
 
 class Video(models.Model):
+    trial_watermark = models.BooleanField(default=False)
     class Status(models.TextChoices):
         PENDING_UPLOAD = "PENDING_UPLOAD", "Pendiente de subida"
         UPLOADING = "UPLOADING", "Subiendo"

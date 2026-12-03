@@ -31,6 +31,7 @@ from apps.core.throttles import LoginRateThrottle, RefreshRateThrottle
 from apps.events.public_links import public_origin
 from apps.operators.models import Operator, OperatorMembership
 from apps.operators.services import membership_for_user
+from apps.subscriptions.offline import create_free_trial
 
 from .serializers import (
     GoogleLoginSerializer,
@@ -108,6 +109,7 @@ class RegistrationView(APIView):
                 operator=operator,
                 role=OperatorMembership.Role.OWNER,
             )
+            create_free_trial(operator)
         return Response(
             {"user": UserSerializer(user).data, "operator": OperatorSummarySerializer(membership).data},
             status=status.HTTP_201_CREATED,
@@ -149,6 +151,7 @@ class GoogleLoginView(APIView):
                 )
                 operator = Operator.objects.create(name=f"Operador de {user.first_name}"[:180])
                 OperatorMembership.objects.create(user=user, operator=operator, role=OperatorMembership.Role.OWNER)
+                create_free_trial(operator)
             else:
                 if not user.is_active:
                     raise AuthenticationFailed("La cuenta está desactivada.", code="user_inactive")

@@ -1,5 +1,13 @@
 # Operación y recuperación
 
+## Recursos de diseño y ventas
+
+- En Django Admin, abre **General → Recursos de diseño**. Elige marco, sticker o fuente y asigna un nombre y una categoría. Puedes subir PNG o WebP para imágenes, y TTF u OTF para fuentes. Cada archivo admite hasta 8 MiB. Los marcos requieren transparencia.
+- La app consulta el catálogo al abrir el editor y conserva los archivos que descarga. Para retirar un recurso de la lista, desactívalo. Los eventos que ya lo usan conservan su referencia.
+- En **General → Configuración de ventas**, registra tu WhatsApp con código de país. Android lo usa en **Plan** y **Ayuda**.
+- En **Suscripciones → Planes**, edita los precios, cupos, días de retención y días por pago de Esencial 360 y Pro 360. **Mostrar en la tienda** permite publicar otros planes activos de pago.
+- El cliente solicita el plan vía WhatsApp e indica su correo. Envía los datos de transferencia y, cuando se confirme el pago, crea una suscripción **Activa** y **Vigente** para el operador. Al dejar el vencimiento vacío en un plan publicado, se calcula con sus días por pago. La nueva suscripción vigente sustituye la anterior.
+
 ## Respaldo
 
 El respaldo contiene un dump PostgreSQL en formato custom, todos los medios y un

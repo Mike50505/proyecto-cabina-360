@@ -5,14 +5,19 @@ import androidx.room.Room
 import com.cabina360.operator.data.DefaultAuthRepository
 import com.cabina360.operator.data.DefaultEventRepository
 import com.cabina360.operator.data.DefaultSubscriptionRepository
+import com.cabina360.operator.data.EventRepository
+import com.cabina360.operator.data.StoreRepository
+import com.cabina360.operator.data.LocalEventRepository
 import com.cabina360.operator.data.preferences.OperatorPreferences
 import com.cabina360.operator.data.local.CabinaDatabase
 import com.cabina360.operator.data.remote.NetworkFactory
 import com.cabina360.operator.data.security.SecureTokenStore
+import com.cabina360.operator.data.security.OfflineAccess
 import com.cabina360.operator.data.capture.CaptureRepository
 import com.cabina360.operator.data.sync.SyncCoordinator
 import com.cabina360.operator.data.sync.SyncRepository
 import com.cabina360.operator.data.video.DefaultVideoProcessor
+import com.cabina360.operator.data.video.DesignCatalog
 import com.cabina360.operator.data.video.BrandingAssetStore
 import com.cabina360.operator.data.video.AudioAssetStore
 import com.cabina360.operator.data.templates.EventTemplateStore
@@ -29,22 +34,30 @@ class AppContainer(context: Context) {
         CabinaDatabase.MIGRATION_2_3,
         CabinaDatabase.MIGRATION_3_4,
         CabinaDatabase.MIGRATION_4_5,
+        CabinaDatabase.MIGRATION_5_6,
     ).build()
     private val tokenStore = SecureTokenStore(context)
     private val api = NetworkFactory.create(tokenStore)
+    val designCatalog = DesignCatalog(context, api)
+    val storeRepository = StoreRepository(context, api)
+    val offlineAccess = OfflineAccess(context, api, tokenStore, database.trialCaptureDao())
     val brandingAssetStore = BrandingAssetStore(context)
     val audioAssetStore = AudioAssetStore(context)
     val eventTemplateStore = EventTemplateStore(context)
     val recordingPresetRepository = RecordingPresetRepository(database.recordingPresetDao())
 
-    val authRepository = DefaultAuthRepository(api, tokenStore, database.eventDao())
-    val eventRepository = DefaultEventRepository(
-        api,
-        database.eventDao(),
-        database.reservedTokenDao(),
-        brandingAssetStore,
-    )
-    val subscriptionRepository = DefaultSubscriptionRepository(api)
+    val authRepository = DefaultAuthRepository(api, tokenStore, database.eventDao(), offlineAccess)
+    val eventRepository: EventRepository = if (BuildConfig.LOCAL_ONLY) {
+        LocalEventRepository(database.eventDao())
+    } else {
+        DefaultEventRepository(
+            api,
+            database.eventDao(),
+            database.reservedTokenDao(),
+            brandingAssetStore,
+        )
+    }
+    val subscriptionRepository = DefaultSubscriptionRepository(api, offlineAccess)
     val preferences = OperatorPreferences(context)
     val motionDetectionService = MotionDetectionService(context)
     val syncRepository = SyncRepository(
@@ -53,6 +66,7 @@ class AppContainer(context: Context) {
         database.uploadTaskDao(),
         database.reservedTokenDao(),
         DefaultVideoProcessor(context, brandingAssetStore, audioAssetStore),
+        offlineAccess,
     )
     val syncCoordinator = SyncCoordinator(context, preferences)
     val uploadTasks = database.uploadTaskDao().observePending()
@@ -63,5 +77,8 @@ class AppContainer(context: Context) {
         database.reservedTokenDao(),
         syncCoordinator,
         recordingPresetRepository,
+        database,
+        offlineAccess,
+        designCatalog,
     )
 }

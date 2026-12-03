@@ -1,4 +1,10 @@
+from datetime import timedelta
+
+from django import forms
 from django.contrib import admin
+from django.db import transaction
+
+from apps.operators.models import Operator
 
 from .models import Plan, Subscription
 
@@ -12,13 +18,33 @@ class PlanAdmin(admin.ModelAdmin):
         "retention_days",
         "max_devices",
         "is_active",
+        "is_public",
     )
-    list_filter = ("is_active", "branding_enabled")
+    list_filter = ("is_active", "is_public", "branding_enabled")
     search_fields = ("name", "code")
+
+
+class SubscriptionAdminForm(forms.ModelForm):
+    class Meta:
+        model = Subscription
+        fields = "__all__"
+
+    def _get_validation_exclusions(self):
+        # Se reemplaza la suscripción vigente con un bloqueo al guardar.
+        return super()._get_validation_exclusions() | {"is_current"}
+
+    def clean(self):
+        cleaned = super().clean()
+        plan = cleaned.get("plan")
+        starts_at = cleaned.get("starts_at")
+        if plan and plan.is_public and starts_at and not cleaned.get("expires_at"):
+            cleaned["expires_at"] = starts_at + timedelta(days=plan.billing_days)
+        return cleaned
 
 
 @admin.register(Subscription)
 class SubscriptionAdmin(admin.ModelAdmin):
+    form = SubscriptionAdminForm
     list_display = (
         "operator",
         "plan",
@@ -33,7 +59,9 @@ class SubscriptionAdmin(admin.ModelAdmin):
     autocomplete_fields = ("operator", "plan")
     date_hierarchy = "expires_at"
 
+    @transaction.atomic
     def save_model(self, request, obj, form, change):
+        Operator.objects.select_for_update().get(pk=obj.operator_id)
         if obj.is_current:
             Subscription.objects.filter(
                 operator=obj.operator, is_current=True

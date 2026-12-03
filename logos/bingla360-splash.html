@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>bingla360 · splash</title>
+<style>
+  :root{
+    --bg-in:#14162B;
+    --bg-out:#07080F;
+    --ink:#FFFFFF;
+    --c1:#00C2A8;
+    --c2:#0066FF;
+    --dur-exit:.7s;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%}
+  body{
+    font-family:Poppins,"Helvetica Neue",Arial,sans-serif;
+    background:radial-gradient(ellipse at 50% 42%,var(--bg-in) 0%,var(--bg-out) 70%);
+    overflow:hidden;
+  }
+
+  /* app de ejemplo (lo que aparece después del splash) */
+  .app{position:fixed;inset:0;display:grid;place-items:center;color:#6B7093;font-size:14px}
+
+  /* ---------- contenedor del splash ---------- */
+  .splash{
+    position:fixed;inset:0;z-index:5;
+    display:flex;align-items:center;justify-content:center;
+    background:inherit;
+    transition:opacity var(--dur-exit) ease, visibility var(--dur-exit);
+  }
+  .splash.is-done{opacity:0;visibility:hidden}
+  .splash::before{                       /* halo de fondo */
+    content:"";position:absolute;width:560px;height:560px;border-radius:50%;
+    background:radial-gradient(circle,rgba(0,194,168,.22) 0%,rgba(0,102,255,.10) 40%,transparent 70%);
+    animation:halo 2.2s ease-out both;
+  }
+  @keyframes halo{from{opacity:0;transform:scale(.3)}to{opacity:1;transform:scale(1)}}
+
+  .lockup{position:relative;display:flex;align-items:center}
+
+  /* ---------- icono ---------- */
+  .mark{width:190px;height:190px;flex:none;overflow:visible}
+
+  .core{
+    transform-box:fill-box;transform-origin:center;
+    animation:pop .9s cubic-bezier(.34,1.56,.64,1) .1s both;
+  }
+  @keyframes pop{
+    from{transform:scale(0);opacity:0}
+    to{transform:scale(1);opacity:1}
+  }
+
+  .ripple{
+    fill:none;stroke:url(#sg);stroke-width:2;
+    transform-box:fill-box;transform-origin:center;
+    animation:ripple 1.3s ease-out .9s both;
+  }
+  @keyframes ripple{
+    0%{transform:scale(1);opacity:.8}
+    100%{transform:scale(2.6);opacity:0}
+  }
+
+  .ring{
+    fill:none;stroke-dasharray:1;stroke-dashoffset:1;
+    animation:draw 1.2s cubic-bezier(.65,0,.35,1) forwards;
+  }
+  @keyframes draw{to{stroke-dashoffset:0}}
+
+  .sat-pop{
+    transform-box:fill-box;transform-origin:center;
+    animation:pop .5s cubic-bezier(.34,1.56,.64,1) 1.3s both;
+  }
+
+  /* ---------- wordmark ---------- */
+  .word{
+    font-size:60px;font-weight:700;letter-spacing:-1px;line-height:1.3;
+    color:var(--ink);white-space:nowrap;overflow:hidden;
+    max-width:0;padding-left:0;opacity:0;filter:blur(10px);
+    animation:wordIn 1s cubic-bezier(.2,.8,.2,1) 1.6s forwards;
+  }
+  @keyframes wordIn{
+    to{max-width:460px;padding-left:20px;opacity:1;filter:blur(0)}
+  }
+  .word span{                            /* "360" con degradado + destello */
+    background:
+      linear-gradient(105deg,transparent 42%,rgba(255,255,255,.95) 50%,transparent 58%) 0% 0 / 250% 100% no-repeat,
+      linear-gradient(90deg,var(--c1),var(--c2)) 0 0 / 100% 100% no-repeat;
+    -webkit-background-clip:text;background-clip:text;
+    color:transparent;
+    animation:shine 1.1s ease-in-out 2.8s forwards;
+  }
+  @keyframes shine{
+    from{background-position:0% 0,0 0}
+    to{background-position:100% 0,0 0}
+  }
+
+  /* ---------- accesibilidad ---------- */
+  @media (prefers-reduced-motion: reduce){
+    *,*::before{animation-duration:.01ms !important;animation-delay:0s !important}
+  }
+
+  /* ---------- controles de demo (quitar en producción) ---------- */
+  .demo{position:fixed;bottom:24px;left:0;right:0;z-index:10;display:flex;gap:10px;justify-content:center}
+  .demo button{
+    font:inherit;font-size:13px;padding:8px 16px;border-radius:999px;
+    border:1px solid #2A2E4A;background:#101224;color:#C9CDEA;cursor:pointer;
+  }
+</style>
+</head>
+<body>
+
+  <main class="app">Aquí empieza tu app</main>
+
+  <div class="splash" id="splash" role="status" aria-label="Cargando bingla360">
+    <div class="lockup">
+
+      <svg class="mark" viewBox="12 14 136 136" aria-hidden="true">
+        <defs>
+          <linearGradient id="sg" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stop-color="#00C2A8"/>
+            <stop offset="1" stop-color="#0066FF"/>
+          </linearGradient>
+        </defs>
+
+        <!-- órbita trasera -->
+        <g transform="rotate(-15 80 80)">
+          <path class="ring" pathLength="1" d="M20 80 A60 22 0 0 1 140 80"
+                stroke="url(#sg)" stroke-width="4" stroke-linecap="round" opacity=".35" style="animation-delay:.2s"/>
+        </g>
+
+        <!-- pulso al aparecer -->
+        <circle class="ripple" cx="80" cy="80" r="26"/>
+
+        <!-- núcleo + play -->
+        <g class="core">
+          <circle cx="80" cy="80" r="26" fill="url(#sg)"/>
+          <polygon points="73,68 73,92 93,80" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="3" stroke-linejoin="round"/>
+        </g>
+
+        <!-- órbita delantera + satélite -->
+        <g transform="rotate(-15 80 80)">
+          <path class="ring" pathLength="1" d="M140 80 A60 22 0 0 1 20 80"
+                stroke="url(#sg)" stroke-width="4" stroke-linecap="round" style="animation-delay:.6s"/>
+
+          <g class="sat">
+            <g class="sat-pop">
+              <circle r="8" fill="#FFFFFF"/>
+              <circle r="6.5" fill="url(#sg)"/>
+            </g>
+            <animateMotion dur="4s" repeatCount="indefinite"
+                           path="M140 80 A60 22 0 0 1 20 80 A60 22 0 0 1 140 80"/>
+          </g>
+        </g>
+      </svg>
+
+      <div class="word">bingla<span>360</span></div>
+    </div>
+  </div>
+
+  <nav class="demo">
+    <button id="skip">Saltar</button>
+    <button id="replay">Repetir</button>
+  </nav>
+
+<script>
+  const DURATION = 4000;   // tiempo visible antes de salir
+  const EXIT_MS  = 700;    // igual a --dur-exit
+  const splash   = document.getElementById('splash');
+  let finished   = false;
+
+  function finishSplash(){
+    if (finished) return;
+    finished = true;
+    splash.classList.add('is-done');
+    setTimeout(() => {
+      splash.remove();
+      window.onSplashDone?.();   // aquí montas tu app
+    }, EXIT_MS);
+  }
+
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  setTimeout(finishSplash, reduce ? 800 : DURATION);
+
+  document.getElementById('skip').onclick   = finishSplash;
+  document.getElementById('replay').onclick = () => location.reload();
+</script>
+</body>
+</html>

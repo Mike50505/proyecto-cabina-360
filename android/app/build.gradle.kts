@@ -33,6 +33,25 @@ android {
     namespace = "com.cabina360.operator"
     compileSdk = 37
 
+    // Dos ediciones del mismo código, instalables a la vez (ids distintos):
+    // - full:  la app de siempre, con servidor, cuentas y QR (com.cabina360.operator).
+    // - local: sin red ni inicio de sesión; los videos se quedan en el teléfono
+    //          (com.cabina360.operator.local). Su manifiesto no pide INTERNET.
+    flavorDimensions += "edition"
+    productFlavors {
+        create("full") {
+            dimension = "edition"
+            isDefault = true
+            buildConfigField("boolean", "LOCAL_ONLY", "false")
+        }
+        create("local") {
+            dimension = "edition"
+            applicationIdSuffix = ".local"
+            versionNameSuffix = "-local"
+            buildConfigField("boolean", "LOCAL_ONLY", "true")
+        }
+    }
+
     defaultConfig {
         applicationId = "com.cabina360.operator"
         minSdk = 26
@@ -89,7 +108,8 @@ kotlin {
 
 // Un APK de producción nunca debe hablar con el servidor por HTTP sin cifrar
 // (el manifiesto de release además bloquea el tráfico en claro: la app no funcionaría).
-tasks.matching { it.name == "preReleaseBuild" }.configureEach {
+// (La edición local no habla con ningún servidor, así que no aplica.)
+tasks.matching { it.name == "preFullReleaseBuild" }.configureEach {
     doFirst {
         val url = configuredApiBaseUrl.get()
         if (!url.startsWith("https://")) {
@@ -106,6 +126,7 @@ room {
 
 dependencies {
     implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.core.splashscreen)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)

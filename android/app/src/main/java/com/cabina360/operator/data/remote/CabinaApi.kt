@@ -26,6 +26,13 @@ interface CabinaApi {
     @POST("api/v1/auth/password/") suspend fun changePassword(@Body request: ChangePasswordRequest): PasswordChangeResponse
     @POST("api/v1/auth/password/reset/") suspend fun requestPasswordReset(@Body request: PasswordResetRequest)
     @GET("api/v1/subscription/") suspend fun subscription(): SubscriptionDto
+    @GET("api/v1/store/") suspend fun store(): StoreDto
+    @GET("api/v1/design-catalog/") suspend fun designCatalog(): List<CatalogAssetDto>
+    @Streaming
+    @GET("api/v1/design-catalog/{id}/")
+    suspend fun designAsset(@Path("id") id: String): Response<ResponseBody>
+    @POST("api/v1/subscription/offline-access/")
+    suspend fun offlineAccess(@Body installation: InstallationRequest): OfflineAccessResponse
     @GET("api/v1/event-types/") suspend fun eventTypes(): List<EventTypeDto>
     @GET("api/v1/events/") suspend fun events(): List<EventDto>
     @GET("api/v1/events/{id}/") suspend fun event(@Path("id") id: String): EventDto
@@ -36,6 +43,7 @@ interface CabinaApi {
         @Body request: UpdateEventRequest,
     ): EventDto
     @POST("api/v1/events/{id}/start/") suspend fun startEvent(@Path("id") id: String): EventDto
+    @POST("api/v1/events/{id}/finish/") suspend fun finishEvent(@Path("id") id: String): EventDto
     @Multipart
     @PUT("api/v1/events/{id}/branding/{assetId}/")
     suspend fun putBrandingAsset(
@@ -53,6 +61,7 @@ interface CabinaApi {
     suspend fun reserveTokens(@Path("id") id: String, @Body request: ReserveTokensRequest): List<ReservedVideoTokenDto>
     @GET("api/v1/events/{id}/videos/") suspend fun eventVideos(@Path("id") id: String): List<VideoDto>
     @GET("api/v1/videos/{id}/") suspend fun video(@Path("id") id: String): VideoDto
+    @DELETE("api/v1/events/{id}/") suspend fun deleteEvent(@Path("id") id: String): Response<Unit>
     @DELETE("api/v1/videos/{id}/") suspend fun deleteVideo(@Path("id") id: String): Response<Unit>
     @POST("api/v1/uploads/")
     suspend fun createUpload(@Header("Idempotency-Key") key: String, @Body request: UploadCreateRequest): UploadSessionDto

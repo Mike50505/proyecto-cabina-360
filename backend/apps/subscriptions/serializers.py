@@ -13,6 +13,8 @@ def usage_for(operator) -> dict:
 
 
 class PlanSerializer(serializers.ModelSerializer):
+    features = serializers.SerializerMethodField()
+
     class Meta:
         model = Plan
         fields = (
@@ -26,7 +28,15 @@ class PlanSerializer(serializers.ModelSerializer):
             "max_devices",
             "branding_enabled",
             "features",
+            "billing_days",
         )
+
+    def get_features(self, obj):
+        if isinstance(obj.features, list):
+            return [feature for feature in obj.features if isinstance(feature, str)]
+        if isinstance(obj.features, dict):
+            return [key.replace("_", " ") for key, enabled in obj.features.items() if enabled]
+        return []
 
 
 class SubscriptionSerializer(serializers.ModelSerializer):

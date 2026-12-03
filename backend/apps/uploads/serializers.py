@@ -22,7 +22,10 @@ class UploadProcessingConfigSerializer(serializers.Serializer):
 class UploadCreateSerializer(serializers.Serializer):
     video_uuid = serializers.UUIDField()
     event_uuid = serializers.UUIDField()
-    public_video_token = serializers.CharField(min_length=32, max_length=64)
+    public_video_token = serializers.CharField(min_length=32, max_length=64, required=False)
+    capture_grant = serializers.CharField(max_length=8192, required=False)
+    captured_at = serializers.DateTimeField(required=False)
+    trial_slot = serializers.UUIDField(required=False)
     original_filename = serializers.CharField(max_length=500)
     size_bytes = serializers.IntegerField(min_value=1)
     sha256 = serializers.CharField(min_length=64, max_length=64)
@@ -45,6 +48,8 @@ class UploadCreateSerializer(serializers.Serializer):
         return value.lower()
 
     def validate(self, attrs):
+        if not attrs.get("public_video_token") and not attrs.get("capture_grant"):
+            raise serializers.ValidationError({"public_video_token": "El token del video es obligatorio."})
         mode = attrs.get("processing_config", {}).get("effect_mode", "NORMAL")
         if mode in {"REVERSE", "BOOMERANG", "NORMAL_SLOW_REVERSE"} and attrs.get("duration_ms", 0) > 30_000:
             raise serializers.ValidationError(

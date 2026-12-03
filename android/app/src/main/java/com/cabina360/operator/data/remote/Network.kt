@@ -73,11 +73,11 @@ private class TokenAuthenticator(
         }.getOrElse { error ->
             // Antes cualquier falla (sin señal en el salón, 429, 5xx) borraba la sesión a
             // mitad del evento. Solo un rechazo explícito del refresh invalida la sesión.
-            if (isSessionRejected(error)) tokenStore.clear()
+            if (isSessionRejected(error)) tokenStore.updateIfCurrent(stored, null)
             return null
         }
         val newTokens = SessionTokens(refreshed.access, refreshed.refresh ?: stored.refresh)
-        tokenStore.write(newTokens)
+        if (!tokenStore.updateIfCurrent(stored, newTokens)) return null
         return response.request.newBuilder().header("Authorization", "Bearer ${newTokens.access}").build()
     }
 }

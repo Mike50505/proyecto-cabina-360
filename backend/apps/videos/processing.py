@@ -5,6 +5,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from django.conf import settings
+
 from apps.storage.service import StorageService
 from apps.storage.capacity import ensure_storage_capacity
 
@@ -171,16 +173,34 @@ def process_video_file(video: Video, storage: StorageService | None = None) -> P
             )
             if not processed_path.is_file() or processed_path.stat().st_size == 0:
                 raise VideoProcessingError("No fue posible generar el efecto temporal.")
+            media_path = processed_path
+
+        if video.trial_watermark:
+            marked_path = Path(directory) / "watermarked.mp4"
+            ensure_storage_capacity(media_path.stat().st_size * 2)
+            _run([
+                "ffmpeg", "-v", "error", "-y", "-i", str(media_path),
+                "-i", str(Path(settings.BASE_DIR) / "static/img/trial-watermark.png"),
+                "-filter_complex_threads", "1",
+                "-filter_complex",
+                "[1:v][0:v]scale2ref=w=iw*0.8:h=ow/mdar[mark][base];"
+                "[base][mark]overlay=(W-w)/2:(H-h)/2[out]",
+                "-map", "[out]", "-map", "0:a?", "-c:a", "copy",
+                "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
+                "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(marked_path),
+            ])
+            media_path = marked_path
+
+        if media_path != source_path:
             output_key = storage.processed_video_key(video.operator_id, video.event_id, video.id)
-            with processed_path.open("rb") as processed_stream:
+            with media_path.open("rb") as processed_stream:
                 stored = storage.provider.put_stream(
                     output_key,
                     processed_stream,
-                    expected_size=processed_path.stat().st_size,
+                    expected_size=media_path.stat().st_size,
                 )
             output_size = stored.size
             output_sha256 = stored.sha256
-            media_path = processed_path
 
         duration_ms = _probe(media_path) if media_path != source_path else source_duration_ms
         capture_second = min(1.0, max(0.0, duration_ms / 2000))

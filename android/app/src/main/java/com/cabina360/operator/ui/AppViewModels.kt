@@ -4,16 +4,24 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.cabina360.operator.AppContainer
+import com.cabina360.operator.BuildConfig
 import com.cabina360.operator.data.local.LocalEvent
+import com.cabina360.operator.data.remote.OperatorDto
 import com.cabina360.operator.data.remote.SessionProfile
+import com.cabina360.operator.data.remote.UserDto
 import com.cabina360.operator.data.remote.SubscriptionDto
+import com.cabina360.operator.data.remote.StoreDto
 import com.cabina360.operator.domain.FormValidation
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import retrofit2.HttpException
 import kotlinx.serialization.json.Json
 
@@ -22,6 +30,12 @@ sealed interface AuthState {
     data object SignedOut : AuthState
     data class SignedIn(val profile: SessionProfile) : AuthState
 }
+
+/** La edición local no tiene cuentas: la app entra directo a los eventos del teléfono. */
+internal val localSessionProfile = SessionProfile(
+    user = UserDto(id = "local", email = "", firstName = "", lastName = ""),
+    operator = OperatorDto(id = "local", name = "Este teléfono", role = "OWNER"),
+)
 
 class AuthViewModel(private val container: AppContainer) : ViewModel() {
     private val _state = MutableStateFlow<AuthState>(AuthState.Loading)
@@ -35,14 +49,44 @@ class AuthViewModel(private val container: AppContainer) : ViewModel() {
 
     init {
         viewModelScope.launch {
+            if (BuildConfig.LOCAL_ONLY) {
+                _state.value = AuthState.SignedIn(localSessionProfile)
+                return@launch
+            }
             if (!container.authRepository.hasSession) {
                 _state.value = AuthState.SignedOut
                 return@launch
             }
-            _state.value = runCatching { AuthState.SignedIn(container.authRepository.profile()) }
+            _state.value = runCatching {
+                AuthState.SignedIn(container.offlineAccess.cachedProfile() ?: container.authRepository.profile())
+            }
                 .getOrElse { AuthState.SignedOut }
         }
+        if (!BuildConfig.LOCAL_ONLY) viewModelScope.launch {
+            container.offlineAccess.online.collectLatest { online ->
+                if (!online) return@collectLatest
+                while (true) {
+                    if (_state.value is AuthState.SignedIn) {
+                        try {
+                            container.authRepository.profile()
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (error: HttpException) {
+                            if (error.code() in setOf(401, 403)) {
+                                container.authRepository.logout()
+                                _state.value = AuthState.SignedOut
+                            }
+                        } catch (_: Exception) {
+                            // Una falla temporal conserva la última autorización verificada.
+                        }
+                    }
+                    delay(120_000)
+                }
+            }
+        }
     }
+
+    suspend fun lastEmail(): String = container.preferences.lastEmail.first()
 
     fun login(email: String, password: String) = viewModelScope.launch {
         FormValidation.login(email, password)?.let {
@@ -52,7 +96,10 @@ class AuthViewModel(private val container: AppContainer) : ViewModel() {
         _working.value = true
         _error.value = null
         runCatching { container.authRepository.login(email, password) }
-            .onSuccess { _state.value = AuthState.SignedIn(it) }
+            .onSuccess {
+                container.preferences.setLastEmail(email)
+                _state.value = AuthState.SignedIn(it)
+            }
             .onFailure { _error.value = it.readableMessage("No fue posible iniciar sesión.") }
         _working.value = false
     }
@@ -146,17 +193,28 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
     }
 }
 
-data class SubscriptionState(val loading: Boolean = true, val data: SubscriptionDto? = null, val error: String? = null)
+data class SubscriptionState(
+    val loading: Boolean = true,
+    val data: SubscriptionDto? = null,
+    val error: String? = null,
+    val store: StoreDto? = null,
+)
 
 class SubscriptionViewModel(private val container: AppContainer) : ViewModel() {
-    private val _state = MutableStateFlow(SubscriptionState())
+    private val _state = MutableStateFlow(SubscriptionState(store = container.storeRepository.cached()))
     val state = _state.asStateFlow()
     init { refresh() }
     fun refresh() = viewModelScope.launch {
         _state.value = _state.value.copy(loading = true, error = null)
+        launch {
+            runCatching { container.storeRepository.refresh() }
+                .onSuccess { _state.value = _state.value.copy(store = it) }
+        }
         runCatching { container.subscriptionRepository.get() }
-            .onSuccess { _state.value = SubscriptionState(loading = false, data = it) }
-            .onFailure { _state.value = SubscriptionState(loading = false, error = it.readableMessage("No se pudo consultar el plan.")) }
+            .onSuccess { _state.value = _state.value.copy(loading = false, data = it) }
+            .onFailure {
+                _state.value = _state.value.copy(loading = false, error = it.readableMessage("No se pudo actualizar tu plan."))
+            }
     }
 }
 
@@ -208,8 +266,17 @@ internal fun Throwable.readableMessage(fallback: String): String = when (this) {
                 400 -> "Revisa los datos e inténtalo de nuevo."
                 401 -> "La sesión o las credenciales no son válidas."
                 403 -> "Tu plan no permite realizar esta acción."
+                in 500..599 -> "El servidor tuvo un problema. Inténtalo de nuevo en unos minutos."
                 else -> fallback
             }
     }
-    else -> fallback
+    else -> networkProblem() ?: fallback
+}
+
+/** Distingue los tres fallos de red: sin conexión, servidor que tarda demasiado y otros cortes. */
+internal fun Throwable.networkProblem(): String? = when (this) {
+    is java.net.SocketTimeoutException -> "El servidor tardó demasiado en responder. Inténtalo de nuevo."
+    is java.net.UnknownHostException, is java.net.ConnectException -> "Sin conexión a internet. Revisa tu red e inténtalo de nuevo."
+    is java.io.IOException -> "Se cortó la conexión con el servidor. Inténtalo de nuevo."
+    else -> null
 }

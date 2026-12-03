@@ -61,6 +61,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -160,7 +161,12 @@ private fun EditorContent(
     val latestChange by rememberUpdatedState(onTemplateChange)
     val state = remember { DesignEditorState(template) { latestChange(it) } }
     val context = LocalContext.current
-    val assets = remember(context) { OverlayAssetRepository.load(context) }
+    val catalog = rememberDesignCatalog()
+    val cachedCatalog = remember(catalog) { catalog.cached() }
+    val downloadedCatalog by produceState(cachedCatalog, catalog) {
+        catalogOrNull { catalog.refresh() }?.let { value = it }
+    }
+    val assets = remember(context, downloadedCatalog) { OverlayAssetRepository.load(context, downloadedCatalog) }
     val haptics = LocalHapticFeedback.current
     var mainTool by remember { mutableStateOf<MainTool?>(if (template.isEmpty) MainTool.FRAMES else null) }
     var elementTool by remember { mutableStateOf<ElementTool?>(null) }
@@ -263,7 +269,9 @@ private fun EditorContent(
                         MainTool.FRAMES -> FramesPanel(
                             categories = assets.frameCategories,
                             selectedFrame = state.template.frameAsset,
-                            initialCategoryId = FrameCatalog.categoryOf(state.template.frameAsset)?.id ?: initialCategory,
+                            initialCategoryId = assets.frameCategories
+                                .firstOrNull { category -> category.frames.any { it.file == state.template.frameAsset } }
+                                ?.id ?: initialCategory,
                             onSelect = state::setFrame,
                             onClose = { mainTool = null },
                         )
@@ -274,6 +282,7 @@ private fun EditorContent(
                         )
                         MainTool.LAYERS -> LayersPanel(
                             state = state,
+                            assets = assets,
                             onSelect = state::select,
                             onOpenFrames = { mainTool = MainTool.FRAMES },
                             onClose = { mainTool = null },

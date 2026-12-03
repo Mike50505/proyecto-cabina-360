@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Generado desde bingla360-icono.svg. Lienzo de 220 para dejar el símbolo dentro de la zona segura del icono adaptable. -->
+<!-- logos/bingla360-icono.svg en la zona segura del icono adaptable. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp" android:height="108dp"
@@ -21,7 +21,6 @@
         </path>
         <path android:pathData="M73,68 L73,92 L93,80 Z" android:fillColor="#FFFFFF" android:strokeColor="#FFFFFF" android:strokeWidth="3" android:strokeLineJoin="round" />
         <group android:rotation="-15" android:pivotX="80" android:pivotY="80">
-            <path android:pathData="M125.96,94.14 A60,22 0 0,1 34.04,94.14" android:strokeColor="#FFFFFF" android:strokeWidth="10" />
             <path android:pathData="M140,80 A60,22 0 0,1 20,80" android:strokeWidth="4" android:strokeLineCap="round">
         <aapt:attr name="android:strokeColor">
             <gradient android:type="linear" android:startX="20" android:startY="80" android:endX="140" android:endY="102"

@@ -1,5 +1,6 @@
 package com.cabina360.operator.ui
 
+import com.cabina360.operator.BuildConfig
 import com.cabina360.operator.data.local.LocalVideo
 
 enum class VideoDeliveryStage { REVIEW, PENDING, UPLOADING, PROCESSING, READY, EXPIRED, ERROR }
@@ -25,12 +26,17 @@ fun LocalVideo.deliveryStatus(): VideoDeliveryStatus = when {
     processingState == "COMPLETED" && uploadState == "AWAITING_APPROVAL" -> VideoDeliveryStatus(
         VideoDeliveryStage.REVIEW,
         "Revisar resultado",
-        "Muéstralo al invitado y acéptalo para subirlo.",
+        if (BuildConfig.LOCAL_ONLY) "Acéptalo para guardarlo en el teléfono." else "Muéstralo al invitado y acéptalo para subirlo.",
     )
     status in setOf("EXPIRED", "PENDING_DELETE", "DELETED") -> VideoDeliveryStatus(
         VideoDeliveryStage.EXPIRED,
         "Expirado",
         "El enlace público ya no está disponible.",
+    )
+    status == "READY" && BuildConfig.LOCAL_ONLY -> VideoDeliveryStatus(
+        VideoDeliveryStage.READY,
+        "Guardado en el teléfono",
+        "Se conserva aquí hasta que lo borres.",
     )
     status == "READY" -> VideoDeliveryStatus(
         VideoDeliveryStage.READY,
@@ -41,6 +47,11 @@ fun LocalVideo.deliveryStatus(): VideoDeliveryStatus = when {
         VideoDeliveryStage.UPLOADING,
         "Subiendo",
         "La carga se reanudará automáticamente si se interrumpe.",
+    )
+    uploadState == "VERIFYING" -> VideoDeliveryStatus(
+        VideoDeliveryStage.PROCESSING,
+        "Verificando entrega",
+        "La transferencia terminó y el servidor está comprobando el archivo.",
     )
     uploadState == "UPLOADED" -> VideoDeliveryStatus(
         VideoDeliveryStage.PROCESSING,
@@ -54,7 +65,7 @@ fun LocalVideo.deliveryStatus(): VideoDeliveryStatus = when {
     )
     else -> VideoDeliveryStatus(
         VideoDeliveryStage.PENDING,
-        "Pendiente",
-        "Se sincronizará automáticamente cuando haya conexión.",
+        if (BuildConfig.LOCAL_ONLY) "Pendiente" else "En espera de conexión",
+        if (BuildConfig.LOCAL_ONLY) "Se guardará en el teléfono en cuanto termine." else "Se sincronizará automáticamente cuando haya conexión.",
     )
 }

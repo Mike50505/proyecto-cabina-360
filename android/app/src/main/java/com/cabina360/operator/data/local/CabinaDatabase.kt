@@ -48,7 +48,35 @@ data class LocalVideo(
     val lastError: String? = null,
     val uploadedAt: String? = null,
     @ColumnInfo(defaultValue = "'{}'") val processingConfigJson: String = "{}",
+    val captureGrant: String? = null,
+    val trialSlotId: String? = null,
+    val operatorId: String? = null,
 )
+
+@Entity(tableName = "trial_captures")
+data class TrialCapture(
+    @PrimaryKey val slotId: String,
+    val videoId: String,
+    val saved: Boolean = false,
+)
+
+@Dao
+interface TrialCaptureDao {
+    @Query("SELECT slotId FROM trial_captures")
+    fun observeTakenSlots(): Flow<List<String>>
+
+    @Query("SELECT slotId FROM trial_captures")
+    suspend fun takenSlots(): List<String>
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun reserve(capture: TrialCapture): Long
+
+    @Query("UPDATE trial_captures SET saved = 1 WHERE videoId = :videoId")
+    suspend fun markSaved(videoId: String)
+
+    @Query("DELETE FROM trial_captures WHERE videoId = :videoId AND saved = 0")
+    suspend fun releaseIncomplete(videoId: String)
+}
 
 @Entity(tableName = "reserved_tokens")
 data class LocalReservedToken(
@@ -87,6 +115,9 @@ interface EventDao {
     @Query("DELETE FROM events")
     suspend fun clear()
 
+    @Query("DELETE FROM events WHERE id = :id")
+    suspend fun deleteById(id: String)
+
     @Transaction
     suspend fun replaceAll(events: List<LocalEvent>) {
         clear()
@@ -111,6 +142,9 @@ interface VideoDao {
     @Query("DELETE FROM videos WHERE id = :id")
     suspend fun delete(id: String)
 
+    @Query("DELETE FROM videos WHERE eventId = :eventId")
+    suspend fun deleteForEvent(eventId: String)
+
     @Query("SELECT * FROM videos WHERE id = :id LIMIT 1")
     suspend fun get(id: String): LocalVideo?
 
@@ -120,7 +154,7 @@ interface VideoDao {
     @Query("SELECT * FROM videos WHERE processingState IN ('PENDING', 'PROCESSING')")
     suspend fun pendingProcessing(): List<LocalVideo>
 
-    @Query("SELECT * FROM videos WHERE processingState = 'COMPLETED' AND uploadState IN ('PENDING', 'UPLOADING', 'FAILED')")
+    @Query("SELECT * FROM videos WHERE processingState = 'COMPLETED' AND uploadState IN ('PENDING', 'UPLOADING', 'VERIFYING')")
     suspend fun pendingUploads(): List<LocalVideo>
 
     @Query("SELECT * FROM videos WHERE uploadState = 'UPLOADED' AND uploadedAt IS NOT NULL AND uploadedAt < :before AND (originalPath IS NOT NULL OR finalPath IS NOT NULL)")
@@ -164,8 +198,8 @@ interface UploadTaskDao {
 }
 
 @Database(
-    entities = [LocalEvent::class, LocalVideo::class, LocalReservedToken::class, UploadTask::class, RecordingPresetRecord::class],
-    version = 5,
+    entities = [LocalEvent::class, LocalVideo::class, LocalReservedToken::class, UploadTask::class, RecordingPresetRecord::class, TrialCapture::class],
+    version = 6,
     exportSchema = true,
 )
 abstract class CabinaDatabase : RoomDatabase() {
@@ -174,6 +208,7 @@ abstract class CabinaDatabase : RoomDatabase() {
     abstract fun uploadTaskDao(): UploadTaskDao
     abstract fun reservedTokenDao(): ReservedTokenDao
     abstract fun recordingPresetDao(): RecordingPresetDao
+    abstract fun trialCaptureDao(): TrialCaptureDao
 
     companion object {
         val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -213,6 +248,14 @@ abstract class CabinaDatabase : RoomDatabase() {
                 db.execSQL(
                     "CREATE INDEX IF NOT EXISTS index_recording_presets_eventId ON recording_presets(eventId)"
                 )
+            }
+        }
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE videos ADD COLUMN captureGrant TEXT")
+                db.execSQL("ALTER TABLE videos ADD COLUMN trialSlotId TEXT")
+                db.execSQL("ALTER TABLE videos ADD COLUMN operatorId TEXT")
+                db.execSQL("CREATE TABLE IF NOT EXISTS trial_captures (slotId TEXT NOT NULL PRIMARY KEY, videoId TEXT NOT NULL, saved INTEGER NOT NULL)")
             }
         }
     }

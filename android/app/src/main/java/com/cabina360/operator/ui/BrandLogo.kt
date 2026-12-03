@@ -2,6 +2,7 @@ package com.cabina360.operator.ui
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -11,68 +12,131 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import kotlin.math.cos
+import kotlin.math.sin
 
-// Marca bingla360 (bingla360-icono.svg y bingla360-logo-v2.svg). Se dibuja con la misma geometría del SVG;
-// el nombre está convertido a trazos (Poppins Bold, OFL) para verse igual en todos los teléfonos.
-// El "halo" que separa la órbita del círculo toma el color del fondo donde se coloca.
+// Geometría de los SVG de logos/. Nombre en trazos de Poppins Bold (OFL).
 
-private val BrandTeal = Color(0xFF00C2A8)
-private val BrandBlue = Color(0xFF0066FF)
+internal val BrandTeal = Color(0xFF00C2A8)
+internal val BrandBlue = Color(0xFF0066FF)
 private val BrandInk = Color(0xFF1A1A2E)
 
 private fun brandGradient(left: Float, top: Float, right: Float, bottom: Float) =
     Brush.linearGradient(listOf(BrandTeal, BrandBlue), start = Offset(left, top), end = Offset(right, bottom))
 
+internal fun introPhase(timeMs: Float, startMs: Int, durationMs: Int): Float =
+    FastOutSlowInEasing.transform(((timeMs - startMs) / durationMs).coerceIn(0f, 1f))
+
 /** Dibuja el símbolo en coordenadas del SVG original (centro 80,80). */
-private fun DrawScope.drawBrandMark(halo: Color) {
+private fun DrawScope.drawBrandMark(introTimeMs: Float?) {
     val ellipse = Rect(20f, 58f, 140f, 102f)
+    val center = Offset(80f, 80f)
+    val backOrbit = introTimeMs?.let { introPhase(it, 200, 1200) } ?: 1f
+    val frontOrbit = introTimeMs?.let { introPhase(it, 600, 1200) } ?: 1f
+    val core = introTimeMs?.let { introPhase(it, 100, 900) } ?: 1f
+    val satellite = introTimeMs?.let { introPhase(it, 1300, 500) } ?: 1f
+    val orbitStroke = Stroke(4f, cap = StrokeCap.Round)
+
     rotate(-15f, pivot = Offset(80f, 80f)) {
-        drawArc(brandGradient(20f, 58f, 140f, 80f), 180f, 180f, false, ellipse.topLeft, ellipse.size, alpha = 0.35f, style = Stroke(4f, cap = StrokeCap.Round))
+        drawArc(
+            brandGradient(20f, 58f, 140f, 80f), 180f, 180f * backOrbit, false,
+            ellipse.topLeft, ellipse.size, alpha = 0.35f, style = orbitStroke,
+        )
     }
-    drawCircle(brandGradient(54f, 54f, 106f, 106f), radius = 26f, center = Offset(80f, 80f))
-    val play = Path().apply { moveTo(73f, 68f); lineTo(73f, 92f); lineTo(93f, 80f); close() }
-    drawPath(play, Color.White)
-    drawPath(play, Color.White, style = Stroke(3f, join = androidx.compose.ui.graphics.StrokeJoin.Round))
+    if (introTimeMs != null && introTimeMs in 900f..2200f) {
+        val ripple = introPhase(introTimeMs, 900, 1300)
+        drawCircle(
+            brandGradient(54f, 54f, 106f, 106f), radius = 26f * (1f + 1.6f * ripple),
+            center = center, alpha = 0.8f * (1f - ripple), style = Stroke(2f),
+        )
+    }
+    withTransform({ scale(core, core, center) }) {
+        drawCircle(brandGradient(54f, 54f, 106f, 106f), radius = 26f, center = center)
+        val play = Path().apply {
+            moveTo(73f, 68f)
+            lineTo(73f, 92f)
+            lineTo(93f, 80f)
+            close()
+        }
+        drawPath(play, Color.White)
+        drawPath(play, Color.White, style = Stroke(3f, join = StrokeJoin.Round))
+    }
     rotate(-15f, pivot = Offset(80f, 80f)) {
-        drawArc(halo, 40f, 100f, false, ellipse.topLeft, ellipse.size, style = Stroke(10f))
-        drawArc(brandGradient(20f, 80f, 140f, 102f), 0f, 180f, false, ellipse.topLeft, ellipse.size, style = Stroke(4f, cap = StrokeCap.Round))
-        drawCircle(BrandBlue.copy(alpha = 0.2f), 2.5f, Offset(86.3f, 101.9f))
-        drawCircle(BrandBlue.copy(alpha = 0.35f), 3.5f, Offset(102.5f, 100.4f))
-        drawCircle(BrandBlue.copy(alpha = 0.6f), 5f, Offset(118.6f, 96.9f))
-        drawCircle(halo, 8f, Offset(132f, 91f))
-        drawCircle(brandGradient(125.5f, 84.5f, 138.5f, 97.5f), 6.5f, Offset(132f, 91f))
+        drawArc(
+            brandGradient(20f, 80f, 140f, 102f), 0f, 180f * frontOrbit, false,
+            ellipse.topLeft, ellipse.size, style = orbitStroke,
+        )
+        val dot = if (introTimeMs == null) {
+            drawCircle(BrandBlue.copy(alpha = 0.2f), 2.5f, Offset(86.3f, 101.9f))
+            drawCircle(BrandBlue.copy(alpha = 0.35f), 3.5f, Offset(102.5f, 100.4f))
+            drawCircle(BrandBlue.copy(alpha = 0.6f), 5f, Offset(118.6f, 96.9f))
+            Offset(132f, 91f)
+        } else {
+            val angle = (introTimeMs / BRAND_INTRO_DURATION_MS + 1f / 12f) * 2.0 * Math.PI
+            center + Offset(60f * cos(angle).toFloat(), 22f * sin(angle).toFloat())
+        }
+        if (satellite > 0f) {
+            val radius = 6.5f * satellite
+            drawCircle(Color.White, 8f * satellite, dot)
+            drawCircle(brandGradient(dot.x - radius, dot.y - radius, dot.x + radius, dot.y + radius), radius, dot)
+        }
     }
 }
 
 /** Solo el símbolo (icono de la app). */
 @Composable
-fun BrandMark(modifier: Modifier = Modifier, halo: Color = Color.White) {
+fun BrandMark(modifier: Modifier = Modifier) {
     Canvas(modifier.aspectRatio(1f).semantics { contentDescription = "bingla360" }) {
         // Recorte del SVG: viewBox 12 14 136 136.
         val scale = size.minDimension / 136f
-        withTransform({ scale(scale, scale, Offset.Zero); translate(-12f, -14f) }) { drawBrandMark(halo) }
+        withTransform({ scale(scale, scale, Offset.Zero); translate(-12f, -14f) }) { drawBrandMark(null) }
     }
 }
 
 /** Símbolo + nombre "bingla360" (bingla360-logo-v2.svg). */
 @Composable
-fun BrandLogo(modifier: Modifier = Modifier, textColor: Color = BrandInk, halo: Color = Color.White) {
+internal fun BrandLogo(
+    modifier: Modifier = Modifier,
+    textColor: Color = BrandInk,
+    introTimeMs: (() -> Float)? = null,
+) {
     val word = remember { PathParser().parsePathString(WORD_PATH).toPath() }
     val number = remember { PathParser().parsePathString(NUMBER_PATH).toPath() }
     Canvas(modifier.aspectRatio(LOGO_WIDTH / LOGO_HEIGHT).semantics { contentDescription = "bingla360" }) {
+        val timeMs = introTimeMs?.invoke()
+        val wordAlpha = timeMs?.let { introPhase(it, 1600, 1000) } ?: 1f
         val scale = size.width / LOGO_WIDTH
-        withTransform({ scale(scale, scale, Offset.Zero); translate(-LOGO_LEFT, -LOGO_TOP) }) {
-            drawBrandMark(halo)
-            drawPath(word, textColor)
-            drawPath(number, brandGradient(352.9f, 55.7f, 455.7f, 99.3f))
+        val centerOffset = (LOGO_LEFT + LOGO_WIDTH / 2f - 80f) * (1f - wordAlpha)
+        withTransform({
+            scale(scale, scale, Offset.Zero)
+            translate(centerOffset - LOGO_LEFT, -LOGO_TOP)
+        }) {
+            drawBrandMark(timeMs)
+            clipRect(left = 165f, right = 165f + (LOGO_LEFT + LOGO_WIDTH - 165f) * wordAlpha, bottom = LOGO_TOP + LOGO_HEIGHT) {
+                drawPath(word, textColor, alpha = wordAlpha)
+                drawPath(number, brandGradient(352.9f, 55.7f, 455.7f, 99.3f), alpha = wordAlpha)
+                if (timeMs != null && timeMs in 2800f..3900f) {
+                    val shineX = 318f + 165f * introPhase(timeMs, 2800, 1100)
+                    drawPath(
+                        number,
+                        Brush.linearGradient(
+                            listOf(Color.Transparent, Color.White.copy(alpha = 0.85f), Color.Transparent),
+                            start = Offset(shineX - 13f, 71f),
+                            end = Offset(shineX + 13f, 81f),
+                        ),
+                    )
+                }
+            }
         }
     }
 }

@@ -34,6 +34,27 @@ class SecureTokenStore(context: Context) {
     @Synchronized
     fun clear() = preferences.edit().clear().apply()
 
+    @Synchronized
+    fun updateIfCurrent(expected: SessionTokens, replacement: SessionTokens?): Boolean {
+        if (read() != expected) return false
+        if (replacement == null) clear() else write(replacement)
+        return true
+    }
+
+    @Synchronized
+    fun readOfflineAccess(): String? = decrypt(preferences.getString(OFFLINE_ACCESS, null))
+
+    @Synchronized
+    fun writeOfflineAccess(value: String, userId: String, operatorId: String) {
+        val access = requireNotNull(read()).access
+        val claims = kotlinx.serialization.json.Json.parseToJsonElement(
+            String(java.util.Base64.getUrlDecoder().decode(access.split('.')[1]), Charsets.UTF_8),
+        ) as kotlinx.serialization.json.JsonObject
+        fun claim(name: String) = (claims[name] as? kotlinx.serialization.json.JsonPrimitive)?.content
+        check(claim("user_id") == userId && claim("operator_id") == operatorId) { "Cambió la sesión." }
+        check(preferences.edit().putString(OFFLINE_ACCESS, encrypt(value)).commit())
+    }
+
     private fun key(): SecretKey {
         (keyStore.getKey(ALIAS, null) as? SecretKey)?.let { return it }
         return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE).run {
@@ -71,6 +92,7 @@ class SecureTokenStore(context: Context) {
         const val ALIAS = "cabina360_session_key"
         const val ACCESS = "access"
         const val REFRESH = "refresh"
+        const val OFFLINE_ACCESS = "offline_access"
         const val IV_SIZE = 12
     }
 }

@@ -7,6 +7,8 @@ from django.utils import timezone
 
 from apps.operators.models import Operator
 
+FREE_TRIAL_PLAN = "free-trial"
+TRIAL_VIDEO_LIMIT = 3
 
 class Plan(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
@@ -21,6 +23,8 @@ class Plan(models.Model):
     branding_enabled = models.BooleanField(default=False, verbose_name="logo propio")
     features = models.JSONField(default=dict, blank=True, verbose_name="funciones")
     is_active = models.BooleanField(default=True, verbose_name="activo")
+    is_public = models.BooleanField(default=False, verbose_name="mostrar en la tienda")
+    billing_days = models.PositiveSmallIntegerField(default=30, verbose_name="días por pago")
     created_at = models.DateTimeField(auto_now_add=True, verbose_name="creado")
     updated_at = models.DateTimeField(auto_now=True, verbose_name="actualizado")
 
@@ -56,7 +60,7 @@ class Subscription(models.Model):
         verbose_name="forma de pago",
     )
     starts_at = models.DateTimeField(default=timezone.now, verbose_name="inicio")
-    expires_at = models.DateTimeField(verbose_name="vence")
+    expires_at = models.DateTimeField(null=True, blank=True, verbose_name="vence")
     is_current = models.BooleanField(default=True, verbose_name="vigente")
     provider_reference = models.CharField(max_length=180, blank=True, verbose_name="referencia de pago (transferencia)")
     created_at = models.DateTimeField(auto_now_add=True, verbose_name="creada")
@@ -75,17 +79,39 @@ class Subscription(models.Model):
         ]
 
     def clean(self):
-        if self.expires_at <= self.starts_at:
+        if self.expires_at is None and self.plan_id and not self.is_free_trial:
+            raise ValidationError({"expires_at": "Este plan requiere una fecha de vencimiento."})
+        if self.expires_at is not None and self.expires_at <= self.starts_at:
             raise ValidationError({"expires_at": "Debe ser posterior al inicio."})
 
     @property
+    def is_free_trial(self) -> bool:
+        return self.plan.code == FREE_TRIAL_PLAN
+
+    @property
     def grants_access(self) -> bool:
+        now = timezone.now()
         return (
             self.is_current
             and self.status in {self.Status.TRIAL, self.Status.ACTIVE}
             and self.plan.is_active
-            and self.starts_at <= timezone.now() < self.expires_at
+            and self.starts_at <= now
+            and (self.expires_at > now if self.expires_at else self.is_free_trial)
         )
 
     def __str__(self) -> str:
         return f"{self.operator} · {self.plan} · {self.status}"
+
+
+class TrialSlot(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    operator = models.ForeignKey(Operator, on_delete=models.CASCADE, related_name="trial_slots")
+    number = models.PositiveSmallIntegerField()
+    installation_id = models.UUIDField(null=True, blank=True)
+    video_id = models.UUIDField(null=True, blank=True, unique=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=("operator", "number"), name="unique_operator_trial_slot"),
+            models.CheckConstraint(condition=Q(number__gte=1, number__lte=TRIAL_VIDEO_LIMIT), name="valid_trial_slot_number"),
+        ]

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- Edición local: sin permiso de Internet, así que ningún video puede salir del teléfono. -->
+    <uses-permission android:name="android.permission.INTERNET" tools:node="remove" />
+
+    <application android:label="bingla360 Local" tools:replace="android:label" />
+</manifest>

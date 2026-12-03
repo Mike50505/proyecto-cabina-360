@@ -29,6 +29,13 @@ class OperatorPreferences(private val context: Context) {
         values[KIOSK_WELCOME_MESSAGE] ?: DEFAULT_KIOSK_WELCOME_MESSAGE
     }
 
+    /** Último correo con el que se inició sesión (el login lo propone al abrir). */
+    val lastEmail: Flow<String> = context.dataStore.data.map { values -> values[LAST_EMAIL] ?: "" }
+
+    suspend fun setLastEmail(email: String) {
+        context.dataStore.edit { it[LAST_EMAIL] = email.trim().take(254) }
+    }
+
     /** Hash del PIN que protege la salida del kiosco (null si no se ha configurado). */
     val kioskPinHash: Flow<String?> = context.dataStore.data.map { values -> values[KIOSK_PIN_HASH] }
 
@@ -67,6 +74,7 @@ class OperatorPreferences(private val context: Context) {
         val UPLOAD_ON_MOBILE = booleanPreferencesKey("upload_on_mobile_data")
         val LOCAL_RETENTION_DAYS = intPreferencesKey("local_retention_days")
         val LANGUAGE = stringPreferencesKey("language")
+        val LAST_EMAIL = stringPreferencesKey("last_email")
         val KIOSK_MODE = booleanPreferencesKey("kiosk_mode")
         val KIOSK_WELCOME_MESSAGE = stringPreferencesKey("kiosk_welcome_message")
         val KIOSK_PIN_HASH = stringPreferencesKey("kiosk_pin_hash")

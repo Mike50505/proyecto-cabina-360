@@ -37,6 +37,7 @@ def storage_usage_bytes(operator: Operator) -> int:
         When(processing_config__effect_mode="BOOMERANG", then=Value(3)),
         When(processing_config__effect_mode="NORMAL_SLOW_REVERSE", then=Value(4)),
         When(processing_config__effect_mode="REVERSE", then=Value(2)),
+        When(trial_watermark=True, then=Value(2)),
         default=Value(1),
         output_field=IntegerField(),
     )

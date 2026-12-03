@@ -1,5 +1,9 @@
 import uuid
 from pathlib import Path
+from shutil import which
+from subprocess import check_output
+from tempfile import TemporaryDirectory
+from unittest import skipUnless
 from unittest.mock import patch
 
 from django.test import TestCase
@@ -7,9 +11,11 @@ from django.utils import timezone
 
 from apps.core.tests.factories import create_operator_account
 from apps.events.models import Event, EventType, ReservedVideoToken
+from apps.storage.local import LocalStorageProvider
+from apps.storage.service import StorageService
 
 from ..models import Video
-from ..processing import ProcessedVideo, _probe, temporal_effect_command
+from ..processing import ProcessedVideo, _probe, _run, process_video_file, temporal_effect_command
 from ..tasks import enqueue_unprocessed_videos, prepare_public_video
 
 
@@ -120,3 +126,24 @@ class VideoProcessingTaskTests(TestCase):
         run.return_value.stdout = '{"streams": [{"duration": "8.592278"}], "format": {"duration": "148.617292"}}'
 
         self.assertEqual(_probe(Path("video-with-long-song.mp4")), 8592)
+
+    @skipUnless(which("ffmpeg") and which("ffprobe"), "Requiere FFmpeg y FFprobe.")
+    def test_trial_video_publishes_a_watermarked_copy_of_unmarked_source(self):
+        self.video.trial_watermark = True
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            storage = StorageService(LocalStorageProvider(root))
+            source = root / self.video.storage_key
+            _run([
+                "ffmpeg", "-v", "error", "-f", "lavfi", "-i",
+                "color=black:s=320x240:r=12:d=0.5", "-c:v", "libx264", str(source),
+            ])
+            result = process_video_file(self.video, storage)
+            marked = root / result.storage_key
+            self.assertNotEqual(marked, source)
+            self.assertTrue(storage.provider.exists(result.thumbnail_storage_key))
+            frame = check_output([
+                "ffmpeg", "-v", "error", "-i", str(marked), "-frames:v", "1",
+                "-pix_fmt", "gray", "-f", "rawvideo", "pipe:1",
+            ], timeout=30)
+            self.assertGreater(sum(pixel > 175 for pixel in frame), 200)

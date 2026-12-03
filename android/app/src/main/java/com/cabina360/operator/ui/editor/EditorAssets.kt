@@ -17,10 +17,13 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
+import com.cabina360.operator.Cabina360Application
+import com.cabina360.operator.data.video.DesignCatalog
 import com.cabina360.operator.data.video.OverlayAssetCache
 import com.cabina360.operator.data.video.OverlayRenderer
 import com.cabina360.operator.data.video.OverlayTemplate
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
 
 @Composable
@@ -29,12 +32,27 @@ internal fun rememberOverlayCache(): OverlayAssetCache {
     return remember(context) { OverlayAssetCache.get(context) }
 }
 
+@Composable
+internal fun rememberDesignCatalog(): DesignCatalog {
+    val context = LocalContext.current
+    return remember(context) { (context.applicationContext as Cabina360Application).container.designCatalog }
+}
+
+internal suspend fun <T> catalogOrNull(action: suspend () -> T): T? = try {
+    action()
+} catch (cancelled: CancellationException) {
+    throw cancelled
+} catch (_: Exception) {
+    null
+}
+
 /**
  * Carga en segundo plano el marco, los stickers y las fuentes del diseño. Devuelve un contador que
  * cambia al terminar, para que el lienzo se vuelva a dibujar con todo listo (sin trabar la pantalla).
  */
 @Composable
 internal fun rememberDesignAssets(template: OverlayTemplate, cache: OverlayAssetCache): State<Int> {
+    val catalog = rememberDesignCatalog()
     val generation = remember { mutableIntStateOf(0) }
     val paths = remember(template) { OverlayRenderer.bitmapPaths(template) }
     val fonts = remember(template) { template.elements.filter { it.isText }.map { it.font }.distinct() }
@@ -43,6 +61,7 @@ internal fun rememberDesignAssets(template: OverlayTemplate, cache: OverlayAsset
         val missingFonts = fonts.filterNot(cache::hasTypeface)
         if (missingPaths.isEmpty() && missingFonts.isEmpty()) return@LaunchedEffect
         withContext(Dispatchers.IO) {
+            catalogOrNull { catalog.ensureTemplate(template) }
             missingFonts.forEach(cache::typeface)
             missingPaths.forEach(cache::bitmap)
         }
@@ -73,7 +92,9 @@ internal fun AssetThumbnail(
     contentScale: ContentScale = ContentScale.Fit,
 ) {
     val cache = rememberOverlayCache()
-    val bitmap by produceState<ImageBitmap?>(null, path) {
+    val catalog = rememberDesignCatalog()
+    val bitmap by produceState<ImageBitmap?>(null, path, targetWidth) {
+        catalogOrNull { catalog.ensureFile(path.substringAfterLast('/')) }
         value = withContext(Dispatchers.IO) { cache.thumbnail(path, targetWidth)?.asImageBitmap() }
     }
     bitmap?.let { Image(it, contentDescription = null, modifier = modifier, contentScale = contentScale) }
@@ -83,8 +104,12 @@ internal fun AssetThumbnail(
 @Composable
 internal fun rememberAssetFontFamily(font: String): FontFamily? {
     val cache = rememberOverlayCache()
+    val catalog = rememberDesignCatalog()
     val family by produceState(if (cache.hasTypeface(font)) FontFamily(cache.typeface(font)) else null, font) {
-        if (value == null) value = withContext(Dispatchers.IO) { FontFamily(cache.typeface(font)) }
+        if (value == null) {
+            catalogOrNull { catalog.ensureFile(font) }
+            value = withContext(Dispatchers.IO) { FontFamily(cache.typeface(font)) }
+        }
     }
     return family
 }

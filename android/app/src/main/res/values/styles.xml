@@ -6,4 +6,13 @@
         <item name="android:navigationBarColor">#F2F2F7</item>
         <item name="android:statusBarColor">#F2F2F7</item>
     </style>
+
+    <!-- Primer cuadro del arranque; la animación continúa en Compose. -->
+    <style name="Theme.Cabina360.Splash" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/splash_background</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="postSplashScreenTheme">@style/Theme.Cabina360</item>
+    </style>
 </resources>

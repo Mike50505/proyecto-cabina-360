@@ -42,6 +42,7 @@ import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.Transformer
 import androidx.media3.transformer.DefaultEncoderFactory
 import androidx.media3.transformer.VideoEncoderSettings
+import com.cabina360.operator.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -71,6 +72,7 @@ internal fun finalVideoDurationMs(
 
 @Serializable
 data class VideoProcessingPlan(
+    val trialWatermark: Boolean = false,
     @SerialName("effect_mode") val effectMode: String = VideoEffectMode.NORMAL.name,
     @SerialName("speed_factor") val speedFactor: Float = 1.0f,
     @SerialName("speed_effect") val speedEffect: String = "normal",
@@ -168,8 +170,8 @@ class DefaultVideoProcessor(
     private val assetStore: BrandingAssetStore = BrandingAssetStore(context),
     private val audioAssetStore: AudioAssetStore = AudioAssetStore(context),
 ) {
-    suspend fun process(input: File, output: File, configJson: String): VideoProcessingResult {
-        val configured = VideoProcessingPlan.fromJson(configJson)
+    suspend fun process(input: File, output: File, configJson: String, trial: Boolean = false): VideoProcessingResult {
+        val configured = VideoProcessingPlan.fromJson(configJson).copy(trialWatermark = trial)
         // El bitrate final se ajusta a lo que la cámara grabó de verdad (resolución y fps reales).
         val plan = withContext(Dispatchers.IO) {
             VideoQuality.deliveryBitrateFor(input, QualityPreset.fromId(configured.bitrateMode))
@@ -191,7 +193,7 @@ class DefaultVideoProcessor(
         val needsLocalRender = plan.mode == VideoEffectMode.SLOW_MOTION || plan.speedSegments.any { it.speed != 1f } ||
             plan.overlayText.isNotBlank() || brandingFile != null ||
             plan.sticker != "NONE" || plan.frameStyle != "NONE" ||
-            plan.design.elements.isNotEmpty() || plan.design.frameAsset != "NONE" || audioFile != null
+            plan.design.elements.isNotEmpty() || plan.design.frameAsset != "NONE" || audioFile != null || plan.trialWatermark
         val effect: VideoEffect = if (!needsLocalRender) {
             PassthroughVideoEffect
         } else Media3VideoEffect(context, brandingFile, audioFile)
@@ -337,6 +339,7 @@ private class Media3VideoEffect(
         if (brandingFile != null) overlays += imageOverlay(plan, brandingFile)
         if (!hasVisualTemplate && plan.sticker != "NONE") overlays += stickerOverlay(plan)
         if (!hasVisualTemplate && plan.frameStyle != "NONE") overlays += VideoFrameOverlay(plan.frameStyle)
+        if (plan.trialWatermark) overlays += TrialWatermarkOverlay(context)
         return if (overlays.isEmpty()) emptyList() else listOf(OverlayEffect(overlays))
     }
 
@@ -512,6 +515,23 @@ private class DesignCanvasOverlay(
             OverlayAssetCache.get(context),
             blocking = true,
         )
+        drawnOn = canvas
+    }
+}
+
+private class TrialWatermarkOverlay(context: Context) : CanvasOverlay(true) {
+    private val image = requireNotNull(BitmapFactory.decodeResource(context.resources, R.drawable.trial_watermark))
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private var drawnOn: Canvas? = null
+
+    override fun onDraw(canvas: Canvas, presentationTimeUs: Long) {
+        if (drawnOn === canvas) return
+        val width = canvas.width * 0.8f
+        val height = width * image.height / image.width
+        val left = (canvas.width - width) / 2f
+        val top = (canvas.height - height) / 2f
+        canvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
+        canvas.drawBitmap(image, null, RectF(left, top, left + width, top + height), paint)
         drawnOn = canvas
     }
 }

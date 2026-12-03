@@ -155,8 +155,9 @@ cabina360KeyPassword=…
 
 ```bash
 cd android
-./gradlew -Pcabina360ApiBaseUrl=https://videos.tudominio.com/ :app:assembleRelease
-# APK: android/app/build/outputs/apk/release/app-release.apk
+./gradlew -Pcabina360ApiBaseUrl=https://videos.tudominio.com/ :app:assembleFullRelease
+# APK: android/app/build/outputs/apk/full/release/app-full-release.apk
+# (La edición local no usa servidor: se compila aparte con :app:assembleLocalRelease.)
 ```
 
 ## 11. Traer los datos del Docker local (opcional)

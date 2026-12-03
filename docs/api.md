@@ -40,7 +40,26 @@ El refresh token rota en cada uso. Logout revoca el token presentado. Android gu
 GET /subscription/
 ```
 
-Devuelve estado, plan, vigencia, capacidades y uso. La respuesta puede almacenarse para informar offline, pero solo el backend autoriza operaciones restringidas.
+La tienda y el catálogo del editor son privados y requieren sesión.
+
+| Método | Ruta | Resultado |
+|---|---|---|
+| GET | `/store/` | WhatsApp de ventas y lista de planes activos publicados, con precio, días por pago y capacidades. |
+| GET | `/design-catalog/` | Lista de marcos, stickers y fuentes visibles, con identificador, nombre y categoría. |
+| GET | `/design-catalog/{uuid}/` | Archivo con su tipo MIME, tamaño y SHA-256 en `X-Asset-SHA256`. Los diseños guardados pueden recuperar archivos archivados. |
+
+Devuelve estado, plan, vigencia, capacidades y uso. El registro de un nuevo operador crea el
+plan gratuito de tres videos con marca de agua. Este plan tiene cupo total y devuelve
+`expires_at: null`.
+
+```text
+POST /subscription/offline-access/
+```
+
+Recibe `installation_id` (UUID) y requiere sesión. Devuelve `grant`, `public_key` y
+`subscription`. El permiso firmado se vincula al usuario, operador e instalación. La
+autorización de grabación termina en la fecha más temprana entre siete días desde su verificación
+y el vencimiento del plan. La primera instalación de prueba reserva los cupos disponibles.
 
 ## Dispositivos
 
@@ -161,6 +180,13 @@ Respuesta:
 Cada parte incluye longitud y rango esperados. `complete` no responde éxito hasta comprobar todas las partes, tamaño y checksum. Una validación multimedia más costosa y la miniatura pueden continuar como tareas posteriores; el video público permanece en preparación hasta llegar a `READY`.
 
 `POST /uploads/` exige `Idempotency-Key`. Las partes están numeradas desde cero, utilizan `Content-Type: application/octet-stream` y pueden incluir `X-Part-SHA256`. El tamaño de parte devuelto por la sesión es obligatorio salvo para la última parte.
+
+Las grabaciones autorizadas sin conexión adjuntan `capture_grant` y `captured_at`. En prueba
+también requieren `trial_slot`. Un cupo queda asociado al UUID del video y los reintentos
+reutilizan esa asociación. El servidor incrusta la marca de agua en la copia pública de prueba.
+Con un permiso válido, el servidor puede asignar un token público al crear la subida si el
+teléfono no tenía uno reservado. Las tomas autorizadas antes del vencimiento pueden iniciar
+su entrega durante los siete días siguientes, sujeto a la vigencia del evento y sus cuotas.
 
 La consulta de una sesión devuelve `received_parts`; Android debe usar esa lista después de reiniciar o perder conexión y enviar únicamente las partes faltantes.
 

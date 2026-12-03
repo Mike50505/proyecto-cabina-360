@@ -84,6 +84,7 @@ import com.cabina360.operator.data.video.FrameCategory
 import com.cabina360.operator.data.video.FrameItem
 import com.cabina360.operator.data.video.OverlayAsset
 import com.cabina360.operator.data.video.OverlayAssetRepository
+import com.cabina360.operator.data.video.DesignAssets
 import com.cabina360.operator.data.video.OverlayElement
 import com.cabina360.operator.ui.pressable
 import com.cabina360.operator.ui.tr
@@ -199,7 +200,7 @@ internal fun FramesPanel(
     onSelect: (String) -> Unit,
     onClose: () -> Unit,
 ) {
-    var categoryId by rememberSaveable { mutableStateOf(initialCategoryId) }
+    var categoryId by rememberSaveable(initialCategoryId) { mutableStateOf(initialCategoryId) }
     val category = categories.firstOrNull { it.id == categoryId } ?: categories.firstOrNull()
     Column(Modifier.fillMaxWidth()) {
         PanelHeader(tr("Marcos", "Frames"), onClose)
@@ -310,14 +311,25 @@ internal fun StickersPanel(stickers: List<OverlayAsset>, onPick: (String) -> Uni
 // ───────────────────────── Capas ─────────────────────────
 
 @Composable
-internal fun LayersPanel(state: DesignEditorState, onSelect: (String) -> Unit, onOpenFrames: () -> Unit, onClose: () -> Unit) {
+internal fun LayersPanel(
+    state: DesignEditorState,
+    assets: DesignAssets,
+    onSelect: (String) -> Unit,
+    onOpenFrames: () -> Unit,
+    onClose: () -> Unit,
+) {
     val layers = state.template.elements.sortedByDescending { it.zIndex }
     Column(Modifier.fillMaxWidth()) {
         PanelHeader(tr("Capas", "Layers"), onClose)
         LazyColumn(Modifier.fillMaxWidth().heightIn(max = 252.dp), contentPadding = PaddingValues(bottom = 8.dp)) {
             itemsIndexed(layers, key = { _, item -> item.id }) { index, element ->
+                val name = if (element.isText) {
+                    element.content.lineSequence().first().ifBlank { tr("Texto", "Text") }
+                } else {
+                    assets.stickers.firstOrNull { it.id == element.asset }?.label ?: OverlayAssetRepository.stickerLabel(element.asset)
+                }
                 LayerRow(
-                    title = if (element.isText) element.content.lineSequence().first().ifBlank { tr("Texto", "Text") } else OverlayAssetRepository.stickerLabel(element.asset),
+                    title = name,
                     subtitle = if (element.isText) tr("Texto", "Text") else "Sticker",
                     selected = element.id == state.selectedId,
                     onClick = { onSelect(element.id) },
@@ -337,8 +349,12 @@ internal fun LayersPanel(state: DesignEditorState, onSelect: (String) -> Unit, o
             }
             item(key = "frame") {
                 val frame = state.template.frameAsset
+                val name = if (frame == "NONE") tr("Sin marco", "No frame") else {
+                    assets.frameCategories.asSequence().flatMap { it.frames.asSequence() }
+                        .firstOrNull { it.file == frame }?.label ?: com.cabina360.operator.data.video.FrameCatalog.label(frame)
+                }
                 LayerRow(
-                    title = if (frame == "NONE") tr("Sin marco", "No frame") else com.cabina360.operator.data.video.FrameCatalog.label(frame),
+                    title = name,
                     subtitle = tr("Marco · siempre al fondo", "Frame · always at the back"),
                     selected = false,
                     onClick = onOpenFrames,

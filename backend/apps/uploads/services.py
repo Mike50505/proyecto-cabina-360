@@ -16,6 +16,7 @@ from apps.operators.models import Operator
 from apps.storage.capacity import ensure_storage_capacity
 from apps.storage.exceptions import StorageValidationError
 from apps.storage.service import StorageService
+from apps.subscriptions.offline import authorize_new_video
 from apps.subscriptions.services import current_subscription, storage_usage_bytes
 from apps.videos.models import Video
 
@@ -100,7 +101,7 @@ def create_upload_session(*, operator: Operator, data: dict, idempotency_key: st
         compatible = (
             existing.video_id == data["video_uuid"]
             and existing.video.event_id == data["event_uuid"]
-            and existing.video.public_token == data["public_video_token"]
+            and existing.video.public_token == data.get("public_video_token", existing.video.public_token)
             and existing.expected_size_bytes == data["size_bytes"]
             and existing.expected_sha256 == data["sha256"]
             and existing.video.mime_type == data["mime_type"]
@@ -133,12 +134,22 @@ def create_upload_session(*, operator: Operator, data: dict, idempotency_key: st
     event = Event.objects.filter(pk=data["event_uuid"], operator=operator).first()
     if event is None:
         raise NotFound("El evento no existe.", code="event_not_found")
-    if event.status in _UNAVAILABLE_EVENT_STATUSES:
+    if event.status in _UNAVAILABLE_EVENT_STATUSES or (
+        event.retention_until is not None and event.retention_until <= timezone.now()
+    ):
         raise Conflict("El evento ya no acepta videos.", code="event_unavailable")
 
-    token = ReservedVideoToken.objects.select_for_update().filter(
-        public_token=data["public_video_token"], event=event
-    ).first()
+    video = Video.objects.select_for_update().filter(pk=data["video_uuid"]).first()
+    if video and video.operator_id != operator.id:
+        raise Conflict("El identificador del video no está disponible.", code="video_conflict")
+    trial = authorize_new_video(operator, subscription, data) if video is None else video.trial_watermark
+    requested_token = data.get("public_video_token")
+    if requested_token:
+        token = ReservedVideoToken.objects.select_for_update().filter(public_token=requested_token, event=event).first()
+    elif video:
+        token = video.token_reservation
+    else:
+        token = ReservedVideoToken.objects.create(event=event)
     if token is None:
         raise ValidationError(
             {"public_video_token": "El token no pertenece al evento."},
@@ -147,9 +158,6 @@ def create_upload_session(*, operator: Operator, data: dict, idempotency_key: st
     if token.assigned_video_uuid and token.assigned_video_uuid != data["video_uuid"]:
         raise Conflict("El token ya está asignado.", code="video_token_assigned")
 
-    video = Video.objects.select_for_update().filter(pk=data["video_uuid"]).first()
-    if video and video.operator_id != operator.id:
-        raise Conflict("El identificador del video no está disponible.", code="video_conflict")
     if video and (
         video.event_id != event.id
         or video.expected_size_bytes != data["size_bytes"]
@@ -177,6 +185,8 @@ def create_upload_session(*, operator: Operator, data: dict, idempotency_key: st
         required_bytes = _reserved_storage_bytes(
             data["size_bytes"], data.get("processing_config", {})
         )
+        if trial:
+            required_bytes = max(required_bytes, data["size_bytes"] * 2)
         if storage_usage_bytes(operator) + required_bytes > subscription.plan.max_storage_bytes:
             raise ValidationError(
                 {"size_bytes": "La subida excede el almacenamiento del plan."},
@@ -193,6 +203,7 @@ def create_upload_session(*, operator: Operator, data: dict, idempotency_key: st
             duration_ms=data.get("duration_ms"),
             expected_sha256=data["sha256"],
             processing_config=data.get("processing_config", {}),
+            trial_watermark=trial,
             expires_at=event.retention_until,
         )
         token.assigned_video_uuid = video.id

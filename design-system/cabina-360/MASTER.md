@@ -9,13 +9,13 @@ Las reglas de `pages/<superficie>.md` sobrescriben este documento solo en lo que
 
 ## 0. Marca
 
-- Nombre: **bingla360** (en minúsculas). Archivos originales: `bingla360-icono.svg` y `bingla360-logo-v2.svg` (raíz del repo).
-- Degradado de marca `#00C2A8 → #0066FF` y tinta `#1A1A2E`: **solo en el logo y el icono**; la interfaz usa el acento del punto 2.
+- Nombre **bingla360** en minúsculas. Los SVG originales y la referencia del arranque están en `logos/`.
+- El logo, el icono y el arranque usan el degradado de marca `#00C2A8 → #0066FF`. La interfaz usa el acento del punto 2.
 - Web: `backend/static/img/bingla360-logo.svg` (claro), `-logo-dark.svg` (oscuro) e `-icono.svg` (favicon), con el nombre
   convertido a trazos (Poppins Bold, OFL) para que se vea igual sin descargar la fuente.
 - Android: icono adaptable `res/mipmap-anydpi-v26/ic_launcher.xml` (fondo blanco + monocromo para iconos temáticos) y
   `ui/BrandLogo.kt` (`BrandMark`, `BrandLogo`), dibujados con la misma geometría del SVG.
-- El trazo blanco que separa la órbita del círculo ("halo") debe tomar el color del fondo donde se coloque el logo.
+- El arranque continúa en Compose con `ui/BrandSplash.kt`. Usa fondo oscuro, halo radial, órbita animada y revelado del nombre.
 
 ## 1. Concepto
 

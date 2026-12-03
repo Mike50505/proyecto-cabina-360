@@ -5,6 +5,8 @@ psycopg[binary]==3.3.5
 celery[redis]==5.6.3
 gunicorn==23.0.0
 google-auth[requests]==2.40.3
+cryptography==51.0.0
+Pillow==13.0.0
 # Cloudflare R2 (API S3). botocore fijo para builds reproducibles.
 boto3==1.44.0
 botocore==1.44.0
