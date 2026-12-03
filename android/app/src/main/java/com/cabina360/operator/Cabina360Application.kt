@@ -13,6 +13,7 @@ class Cabina360Application : Application() {
         super.onCreate()
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             container.captureRepository.reconcile()
+            container.eventRepository.pendingSyncIds().forEach(container.syncCoordinator::enqueueEventSync)
             container.syncRepository.pendingProcessing().forEach { container.syncCoordinator.enqueueProcessing(it.id) }
             container.syncRepository.pendingUploads().forEach { container.syncCoordinator.enqueueUpload(it.id) }
             container.syncCoordinator.scheduleCleanup()

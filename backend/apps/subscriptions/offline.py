@@ -113,16 +113,14 @@ def _read_grant(value):
     raise PermissionDenied("El permiso de grabación no es válido.", code="invalid_capture_grant")
 
 
-def authorize_new_video(operator, subscription, data):
-    """Se llama con el operador bloqueado dentro de la transacción de alta del video."""
-    grant_value = data.get("capture_grant")
+def authorize_offline_action(operator, subscription, grant_value, recorded_at):
     grant = _read_grant(grant_value) if grant_value else None
-    captured_at = data.get("captured_at")
+    now = timezone.now()
     if grant and (
         grant["operator"] != str(operator.id)
-        or captured_at is None
-        or not grant["issued"] <= captured_at.timestamp() < grant["until"]
-        or captured_at > timezone.now() + timedelta(minutes=1)
+        or recorded_at is None
+        or not grant["issued"] <= recorded_at.timestamp() < grant["until"]
+        or recorded_at > now + timedelta(minutes=1)
     ):
         raise PermissionDenied("La captura no coincide con el permiso offline.", code="invalid_capture_grant")
 
@@ -131,10 +129,15 @@ def authorize_new_video(operator, subscription, data):
         if (
             not grant or grant["trial"] or grant["subscription"] != str(subscription.id)
             or expiry is None or subscription.status not in {"ACTIVE", "EXPIRED", "TRIAL"}
-            or captured_at >= expiry or timezone.now() >= expiry + DELIVERY_GRACE
+            or recorded_at >= expiry or now >= expiry + DELIVERY_GRACE
         ):
             raise PermissionDenied("El plan ya no acepta nuevas entregas.", code="subscription_inactive")
+    return grant
 
+
+def authorize_new_video(operator, subscription, data):
+    """Se llama con el operador bloqueado dentro de la transacción de alta del video."""
+    grant = authorize_offline_action(operator, subscription, data.get("capture_grant"), data.get("captured_at"))
     slot_id = data.get("trial_slot")
     trial = subscription.is_free_trial or bool(grant and grant["trial"])
     if not trial and not slot_id:

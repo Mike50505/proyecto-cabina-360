@@ -188,6 +188,13 @@ Con un permiso válido, el servidor puede asignar un token público al crear la 
 teléfono no tenía uno reservado. Las tomas autorizadas antes del vencimiento pueden iniciar
 su entrega durante los siete días siguientes, sujeto a la vigencia del evento y sus cuotas.
 
+`POST /events/sync/` publica un evento creado sin conexión. Recibe el UUID generado en el
+teléfono como `client_id`, el permiso firmado `capture_grant`, la hora de creación UTC
+`recorded_at` y los campos normales del evento. En esta ruta, `event_type` es el código de la
+categoría. Devuelve el evento activo con sus enlaces en `201`, o el mismo evento en `200` si
+ya se publicó. Los reintentos conservan el mismo UUID. Si se rechaza la publicación, la app
+conserva el evento y sus videos en el dispositivo para revisarlos.
+
 La consulta de una sesión devuelve `received_parts`; Android debe usar esa lista después de reiniciar o perder conexión y enviar únicamente las partes faltantes.
 
 ## Portal público

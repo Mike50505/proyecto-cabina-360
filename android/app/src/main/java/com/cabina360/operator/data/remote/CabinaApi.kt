@@ -37,6 +37,7 @@ interface CabinaApi {
     @GET("api/v1/events/") suspend fun events(): List<EventDto>
     @GET("api/v1/events/{id}/") suspend fun event(@Path("id") id: String): EventDto
     @POST("api/v1/events/") suspend fun createEvent(@Body request: CreateEventRequest): EventDto
+    @POST("api/v1/events/sync/") suspend fun syncEvent(@Body request: OfflineEventRequest): EventDto
     @PATCH("api/v1/events/{id}/")
     suspend fun updateEvent(
         @Path("id") id: String,

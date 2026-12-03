@@ -33,11 +33,12 @@ from .models import Event, EventBrandingAsset, EventType, ReservedVideoToken
 from .serializers import (
     EventSerializer,
     EventSummarySerializer,
+    OfflineEventSerializer,
     EventTypeSerializer,
     ReservedVideoTokenSerializer,
     TokenReservationRequestSerializer,
 )
-from .services import finish_event, reserve_video_tokens, start_event
+from .services import finish_event, reserve_video_tokens, start_event, sync_offline_event
 
 
 class EventTypeListView(APIView):
@@ -85,6 +86,7 @@ class EventViewSet(viewsets.ModelViewSet):
             "destroy",
             "start",
             "finish",
+            "sync",
             "reserve_tokens",
             "branding_asset",
         }:
@@ -181,6 +183,17 @@ class EventViewSet(viewsets.ModelViewSet):
     def start(self, request, id=None):
         event = start_event(self.get_object())
         return Response(self.get_serializer(event).data)
+
+    @action(detail=False, methods=("post",))
+    def sync(self, request):
+        serializer = OfflineEventSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        membership = membership_for_user(request.user)
+        event, created = sync_offline_event(membership.operator, serializer.validated_data)
+        return Response(
+            self.get_serializer(event).data,
+            status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
+        )
 
     @action(detail=True, methods=("post",))
     def finish(self, request, id=None):

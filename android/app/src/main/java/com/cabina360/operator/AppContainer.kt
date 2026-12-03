@@ -35,6 +35,7 @@ class AppContainer(context: Context) {
         CabinaDatabase.MIGRATION_3_4,
         CabinaDatabase.MIGRATION_4_5,
         CabinaDatabase.MIGRATION_5_6,
+        CabinaDatabase.MIGRATION_6_7,
     ).build()
     private val tokenStore = SecureTokenStore(context)
     private val api = NetworkFactory.create(tokenStore)
@@ -47,18 +48,21 @@ class AppContainer(context: Context) {
     val recordingPresetRepository = RecordingPresetRepository(database.recordingPresetDao())
 
     val authRepository = DefaultAuthRepository(api, tokenStore, database.eventDao(), offlineAccess)
+    val preferences = OperatorPreferences(context)
+    val syncCoordinator = SyncCoordinator(context, preferences)
     val eventRepository: EventRepository = if (BuildConfig.LOCAL_ONLY) {
         LocalEventRepository(database.eventDao())
     } else {
         DefaultEventRepository(
+            context,
             api,
-            database.eventDao(),
-            database.reservedTokenDao(),
+            database,
             brandingAssetStore,
+            offlineAccess,
+            syncCoordinator,
         )
     }
     val subscriptionRepository = DefaultSubscriptionRepository(api, offlineAccess)
-    val preferences = OperatorPreferences(context)
     val motionDetectionService = MotionDetectionService(context)
     val syncRepository = SyncRepository(
         api,
@@ -68,7 +72,6 @@ class AppContainer(context: Context) {
         DefaultVideoProcessor(context, brandingAssetStore, audioAssetStore),
         offlineAccess,
     )
-    val syncCoordinator = SyncCoordinator(context, preferences)
     val uploadTasks = database.uploadTaskDao().observePending()
     val captureRepository = CaptureRepository(
         context,

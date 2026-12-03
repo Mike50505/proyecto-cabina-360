@@ -90,6 +90,11 @@ class OfflineAccess(
     private val cached = MutableStateFlow(
         tokenStore.readOfflineAccess()?.let { runCatching { json.decodeFromString<CachedAccess>(it) }.getOrNull() },
     )
+    private val profile = MutableStateFlow(
+        tokenStore.readProfile()?.let { runCatching { json.decodeFromString<SessionProfile>(it) }.getOrNull() }
+            ?: cached.value?.profile,
+    )
+    val currentProfile: kotlinx.coroutines.flow.StateFlow<SessionProfile?> = profile
     private val refreshLock = Mutex()
     private val connectivity = requireNotNull(context.getSystemService(ConnectivityManager::class.java))
 
@@ -127,7 +132,18 @@ class OfflineAccess(
         else evaluate(record, taken)
     }.distinctUntilChanged()
 
-    fun cachedProfile(): SessionProfile? = cached.value?.profile?.takeIf { tokenStore.read() != null }
+    fun cachedProfile(): SessionProfile? = profile.value?.takeIf { tokenStore.read() != null }
+
+    fun rememberProfile(value: SessionProfile) {
+        tokenStore.writeProfile(json.encodeToString(value), value.user.id, value.operator.id)
+        profile.value = value
+    }
+
+    fun isOnline(): Boolean {
+        if (BuildConfig.LOCAL_ONLY) return false
+        val capabilities = connectivity.getNetworkCapabilities(connectivity.activeNetwork)
+        return capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+    }
 
     fun cachedSubscription(): SubscriptionDto? = cached.value
         ?.takeIf { tokenStore.read() != null }
@@ -151,8 +167,21 @@ class OfflineAccess(
 
     fun clear() {
         cached.value = null
+        profile.value = null
     }
 
+    internal fun authorizeEvent(): CaptureAuthorization {
+        val current = checkNotNull(cachedProfile()) { "Inicia sesión con conexión en este dispositivo." }
+        val record = checkNotNull(cached.value) { "Conéctate para verificar tu plan antes de crear un evento." }
+        val claims = checkNotNull(verify(record)?.takeIf { it.user == current.user.id && it.operator == current.operator.id }) {
+            "Conéctate para verificar tu plan antes de crear un evento."
+        }
+        val now = trustedTime(record, claims)
+        check(recordingAccess(claims, now, claims.slots.size, claims.trialUsed) == RecordingAccess.AVAILABLE) {
+            "Necesitas un plan activo y verificado para crear un evento sin conexión."
+        }
+        return CaptureAuthorization(record.response.grant, claims.operator, Instant.ofEpochMilli(requireNotNull(now)), null)
+    }
     internal suspend fun authorizeCapture(): CaptureAuthorization? {
         if (BuildConfig.LOCAL_ONLY) return null
         check(tokenStore.read() != null) { "Inicia sesión antes de grabar." }

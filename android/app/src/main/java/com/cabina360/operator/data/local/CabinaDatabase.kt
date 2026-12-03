@@ -25,6 +25,9 @@ data class LocalEvent(
     val publicUrl: String,
     val settingsJson: String,
     val updatedAt: String,
+    val pendingRequest: String? = null,
+    val pendingOperator: String? = null,
+    val syncError: String? = null,
 )
 
 @Entity(tableName = "videos")
@@ -115,6 +118,12 @@ interface EventDao {
     @Query("DELETE FROM events")
     suspend fun clear()
 
+    @Query("DELETE FROM events WHERE pendingRequest IS NULL")
+    suspend fun clearSynced()
+
+    @Query("SELECT * FROM events WHERE pendingRequest IS NOT NULL AND pendingOperator = :operatorId")
+    suspend fun pendingEvents(operatorId: String): List<LocalEvent>
+
     @Query("DELETE FROM events WHERE id = :id")
     suspend fun deleteById(id: String)
 
@@ -199,7 +208,7 @@ interface UploadTaskDao {
 
 @Database(
     entities = [LocalEvent::class, LocalVideo::class, LocalReservedToken::class, UploadTask::class, RecordingPresetRecord::class, TrialCapture::class],
-    version = 6,
+    version = 7,
     exportSchema = true,
 )
 abstract class CabinaDatabase : RoomDatabase() {
@@ -256,6 +265,13 @@ abstract class CabinaDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE videos ADD COLUMN trialSlotId TEXT")
                 db.execSQL("ALTER TABLE videos ADD COLUMN operatorId TEXT")
                 db.execSQL("CREATE TABLE IF NOT EXISTS trial_captures (slotId TEXT NOT NULL PRIMARY KEY, videoId TEXT NOT NULL, saved INTEGER NOT NULL)")
+            }
+        }
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE events ADD COLUMN pendingRequest TEXT")
+                db.execSQL("ALTER TABLE events ADD COLUMN pendingOperator TEXT")
+                db.execSQL("ALTER TABLE events ADD COLUMN syncError TEXT")
             }
         }
     }

@@ -112,6 +112,17 @@ import com.cabina360.operator.data.presets.SpeedSegment
     @SerialName("event_type") val eventType: String,
     val settings: EventSettingsDto,
 )
+@Serializable data class OfflineEventRequest(
+    @SerialName("client_id") val clientId: String,
+    @SerialName("capture_grant") val grant: String,
+    @SerialName("recorded_at") val recordedAt: String,
+    val name: String,
+    val description: String,
+    @SerialName("event_type") val typeCode: String,
+    @SerialName("event_date") val eventDate: String,
+    val settings: EventSettingsDto,
+    @SerialName("token_pool_size") val tokenPoolSize: Int,
+)
 @Serializable data class EventDto(
     val id: String,
     val name: String,

@@ -66,13 +66,14 @@ class AuthViewModel(private val container: AppContainer) : ViewModel() {
             container.offlineAccess.online.collectLatest { online ->
                 if (!online) return@collectLatest
                 while (true) {
-                    if (_state.value is AuthState.SignedIn) {
+                    if (container.authRepository.hasSession && _state.value != AuthState.Loading) {
                         try {
-                            container.authRepository.profile()
+                            _state.value = AuthState.SignedIn(container.authRepository.profile())
+                            container.eventRepository.pendingSyncIds().forEach(container.syncCoordinator::enqueueEventSync)
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (error: HttpException) {
-                            if (error.code() in setOf(401, 403)) {
+                            if (error.code() == 403 || error.code() == 401 && !container.authRepository.hasSession) {
                                 container.authRepository.logout()
                                 _state.value = AuthState.SignedOut
                             }
@@ -100,7 +101,11 @@ class AuthViewModel(private val container: AppContainer) : ViewModel() {
                 container.preferences.setLastEmail(email)
                 _state.value = AuthState.SignedIn(it)
             }
-            .onFailure { _error.value = it.readableMessage("No fue posible iniciar sesión.") }
+            .onFailure {
+                _error.value = if (it is java.io.IOException && !container.offlineAccess.isOnline()) {
+                    "Conéctate para iniciar sesión por primera vez o volver a entrar después de cerrar sesión."
+                } else it.readableMessage("No fue posible iniciar sesión.")
+            }
         _working.value = false
     }
 

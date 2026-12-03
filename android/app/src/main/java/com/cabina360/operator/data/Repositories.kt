@@ -1,5 +1,15 @@
 package com.cabina360.operator.data
 
+import android.content.Context
+import androidx.room.withTransaction
+import com.cabina360.operator.data.local.CabinaDatabase
+import com.cabina360.operator.data.remote.OfflineEventRequest
+import com.cabina360.operator.data.sync.SyncCoordinator
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.util.UUID
+
 import com.cabina360.operator.data.local.EventDao
 import com.cabina360.operator.data.local.LocalEvent
 import com.cabina360.operator.data.local.LocalReservedToken
@@ -54,6 +64,9 @@ interface EventRepository {
     suspend fun details(eventId: String): EventDto
     suspend fun videos(eventId: String): List<VideoDto>
     suspend fun create(request: CreateEventRequest): EventDto
+    suspend fun pendingSyncIds(): List<String> = emptyList()
+    suspend fun syncPending(eventId: String) = Unit
+    suspend fun noteSyncError(eventId: String, message: String) = Unit
     suspend fun finish(eventId: String)
     suspend fun update(eventId: String, name: String, eventType: String, settings: EventSettingsDto): EventDto
     /** Elimina el evento (en el servidor, solo el propietario puede) y lo quita de la lista local. */
@@ -81,10 +94,11 @@ class DefaultAuthRepository(
     }
 
     private suspend fun startSession(tokens: SessionTokens, profile: SessionProfile): SessionProfile {
-        if (offlineAccess.cachedProfile()?.operator?.id != profile.operator.id) eventDao.clear()
+        if (offlineAccess.cachedProfile()?.operator?.id != profile.operator.id) eventDao.clearSynced()
         tokenStore.clear()
         offlineAccess.clear()
         tokenStore.write(tokens)
+        offlineAccess.rememberProfile(profile)
         try {
             offlineAccess.refresh(profile)
         } catch (cancelled: CancellationException) {
@@ -104,8 +118,11 @@ class DefaultAuthRepository(
     override suspend fun profile(): SessionProfile {
         val response = api.me()
         val profile = SessionProfile(response.user, response.operator)
+        offlineAccess.rememberProfile(profile)
         try {
             offlineAccess.refresh(profile)
+        } catch (_: IOException) {
+            // El perfil ya fue confirmado; un corte al renovar el permiso no cierra la cuenta.
         } catch (error: HttpException) {
             // Un backend anterior puede autenticar aunque aún no exponga permisos offline.
             if (error.code() != 404) throw error
@@ -115,7 +132,7 @@ class DefaultAuthRepository(
 
     override suspend fun updateProfile(firstName: String, lastName: String): SessionProfile {
         val response = api.updateProfile(UpdateProfileRequest(firstName.trim(), lastName.trim()))
-        return SessionProfile(response.user, response.operator)
+        return SessionProfile(response.user, response.operator).also(offlineAccess::rememberProfile)
     }
 
     override suspend fun changePassword(current: String, next: String, confirmation: String) {
@@ -135,48 +152,163 @@ class DefaultAuthRepository(
         if (refresh != null) runCatching { api.logout(LogoutRequest(refresh)) }
         tokenStore.clear()
         offlineAccess.clear()
-        eventDao.clear()
+        eventDao.clearSynced()
     }
 }
 
 class DefaultEventRepository(
+    context: Context,
     private val api: CabinaApi,
-    private val dao: EventDao,
-    private val tokenDao: ReservedTokenDao,
+    private val database: CabinaDatabase,
     private val brandingAssets: BrandingAssetStore,
+    private val offlineAccess: OfflineAccess,
+    private val coordinator: SyncCoordinator,
 ) : EventRepository {
-    override fun observeEvents() = dao.observeAll()
+    private val dao = database.eventDao()
+    private val tokenDao = database.reservedTokenDao()
+    private val typesCache = context.getSharedPreferences("event_types", Context.MODE_PRIVATE)
+    private val pendingLock = Mutex()
 
-    override suspend fun refresh() {
-        val events = api.events()
-        events.forEach { event -> runCatching { synchronizeBranding(event) } }
-        dao.replaceAll(events.map(EventDto::toLocal))
+    override fun observeEvents() = combine(dao.observeAll(), offlineAccess.currentProfile) { events, profile ->
+        events.filter { it.pendingOperator == null || it.pendingOperator == profile?.operator?.id }
     }
 
-    override suspend fun eventTypes() = api.eventTypes()
+    override suspend fun refresh() {
+        val operator = offlineAccess.cachedProfile()?.operator?.id ?: return
+        val events = api.events()
+        pendingLock.withLock {
+            if (offlineAccess.cachedProfile()?.operator?.id != operator) return
+            database.withTransaction {
+                val pending = dao.pendingEvents(operator).mapTo(hashSetOf()) { it.id }
+                dao.clearSynced()
+                dao.upsertAll(events.filterNot { it.id in pending }.map(EventDto::toLocal))
+            }
+        }
+        events.forEach { event -> runCatching { synchronizeBranding(event) } }
+    }
 
-    override suspend fun details(eventId: String) = api.event(eventId)
+    override suspend fun eventTypes(): List<EventTypeDto> {
+        if (offlineAccess.isOnline()) {
+            try {
+                return api.eventTypes().also {
+                    typesCache.edit().putString("types", json.encodeToString(it)).apply()
+                }
+            } catch (_: IOException) {
+                // Se puede preparar un evento usando el catálogo guardado.
+            }
+        }
+        return typesCache.getString("types", null)?.let {
+            runCatching { json.decodeFromString<List<EventTypeDto>>(it) }.getOrNull()
+        } ?: LocalEventTypes.all
+    }
 
-    override suspend fun videos(eventId: String) = api.eventVideos(eventId)
+    override suspend fun details(eventId: String): EventDto {
+        val local = dao.getById(eventId)
+        if (local?.pendingRequest != null) return pendingDetails(local)
+        return api.event(eventId)
+    }
+
+    override suspend fun videos(eventId: String): List<VideoDto> =
+        if (dao.getById(eventId)?.pendingRequest != null) emptyList() else api.eventVideos(eventId)
 
     override suspend fun create(request: CreateEventRequest): EventDto {
-        val created = api.createEvent(request)
+        val types = eventTypes()
+        val type = checkNotNull(types.firstOrNull { it.id == request.eventType || it.code == request.eventType }) {
+            "Selecciona una categoría de evento."
+        }
+        if (!offlineAccess.isOnline()) {
+            val authorization = offlineAccess.authorizeEvent()
+            val id = UUID.randomUUID().toString()
+            val recordedAt = authorization.startedAt.toString()
+            val queued = OfflineEventRequest(
+                id, authorization.signedGrant, recordedAt, request.name, request.description,
+                type.code, request.eventDate, request.settings, request.tokenPoolSize,
+            )
+            val local = LocalEvent(
+                id, request.name, request.description, type.name, request.eventDate, "ACTIVE",
+                "", json.encodeToString(request.settings), recordedAt,
+                pendingRequest = json.encodeToString(queued), pendingOperator = authorization.operatorId,
+            )
+            pendingLock.withLock { dao.upsertAll(listOf(local)) }
+            coordinator.enqueueEventSync(id)
+            return pendingDetails(local)
+        }
+        val remoteType = if (type.id != type.code) type else api.eventTypes().firstOrNull { it.code == type.code }
+            ?: error("La categoría ya no está disponible en el servidor.")
+        val created = api.createEvent(request.copy(eventType = remoteType.id))
         runCatching { synchronizeBranding(created) }
         val started = api.startEvent(created.id)
-        tokenDao.upsertAll(started.reservedVideoTokens.map { token ->
-            LocalReservedToken(token.id, started.id, token.publicToken, token.publicUrl, token.status)
-        })
-        refresh()
+        savePublished(started)
         return started
     }
 
-    override suspend fun delete(eventId: String) {
+    override suspend fun pendingSyncIds(): List<String> =
+        offlineAccess.cachedProfile()?.operator?.id?.let { dao.pendingEvents(it).map { event -> event.id } }.orEmpty()
+
+    override suspend fun syncPending(eventId: String) = pendingLock.withLock {
+        val local = dao.getById(eventId) ?: return@withLock
+        val payload = local.pendingRequest ?: return@withLock
+        checkPendingOwner(local)
+        val event = api.syncEvent(json.decodeFromString<OfflineEventRequest>(payload))
+        checkPendingOwner(local)
+        try {
+            synchronizeBranding(event)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // El evento ya existe: la actualización normal volverá a intentar la portada y el logo.
+        }
+        checkPendingOwner(local)
+        savePublished(event)
+    }
+
+    override suspend fun noteSyncError(eventId: String, message: String) = pendingLock.withLock {
+        val local = dao.getById(eventId) ?: return@withLock
+        if (local.pendingRequest != null && local.pendingOperator == offlineAccess.cachedProfile()?.operator?.id) {
+            dao.upsertAll(listOf(local.copy(syncError = message)))
+        }
+    }
+
+    private fun checkPendingOwner(local: LocalEvent) {
+        if (local.pendingOperator != offlineAccess.cachedProfile()?.operator?.id) {
+            throw IOException("Entra en la cuenta que creó este evento para sincronizarlo.")
+        }
+    }
+
+    private suspend fun pendingDetails(local: LocalEvent): EventDto {
+        checkPendingOwner(local)
+        val payload = json.decodeFromString<OfflineEventRequest>(requireNotNull(local.pendingRequest))
+        val cachedTypes = typesCache.getString("types", null)?.let {
+            runCatching { json.decodeFromString<List<EventTypeDto>>(it) }.getOrNull()
+        }.orEmpty()
+        val type = cachedTypes.firstOrNull { it.code == payload.typeCode }
+            ?: EventTypeDto(payload.typeCode, payload.typeCode, local.typeName)
+        return EventDto(
+            local.id, local.name, local.description, type.id, type, local.eventDate,
+            local.status, payload.settings, local.publicUrl, local.updatedAt,
+        )
+    }
+
+    private suspend fun savePublished(event: EventDto) = database.withTransaction {
+        tokenDao.upsertAll(event.reservedVideoTokens.map { token ->
+            LocalReservedToken(token.id, event.id, token.publicToken, token.publicUrl, token.status)
+        })
+        dao.upsertAll(listOf(event.toLocal()))
+    }
+
+    override suspend fun delete(eventId: String) = pendingLock.withLock {
+        val local = dao.getById(eventId)
+        if (local?.pendingRequest != null) {
+            checkPendingOwner(local)
+            check(offlineAccess.isOnline()) { "Conéctate para eliminar este evento de forma segura." }
+        }
         val response = api.deleteEvent(eventId)
         if (!response.isSuccessful && response.code() != 404) throw HttpException(response)
         dao.deleteById(eventId)
     }
 
     override suspend fun finish(eventId: String) {
+        syncPending(eventId)
         dao.upsertAll(listOf(api.finishEvent(eventId).toLocal()))
     }
 
@@ -186,9 +318,10 @@ class DefaultEventRepository(
         eventType: String,
         settings: EventSettingsDto,
     ): EventDto {
+        syncPending(eventId)
         val updated = api.updateEvent(eventId, UpdateEventRequest(name.trim(), eventType, settings))
         runCatching { synchronizeBranding(updated) }
-        refresh()
+        dao.upsertAll(listOf(updated.toLocal()))
         return updated
     }
 

@@ -183,7 +183,7 @@ fun EventScreen(
             kotlinx.coroutines.delay(5_000)
         }
     }
-    if (showEventQr && currentEvent != null) {
+    if (showEventQr && currentEvent != null && currentEvent.publicUrl.isNotBlank()) {
         PublicQrDialog(
             title = currentEvent.name,
             url = currentEvent.publicUrl,
@@ -311,12 +311,26 @@ fun EventScreen(
                         modifier = Modifier.fillMaxWidth().height(56.dp),
                     )
                     recording?.message()?.let { InlineMessage(it, tone = BadgeTone.INFO) }
+                    if (currentEvent?.pendingRequest != null) {
+                        InlineMessage(currentEvent.syncError ?: tr(
+                            "Guardado en este teléfono. El QR estará disponible al sincronizar.",
+                            "Saved on this device. The QR will be available after syncing.",
+                        ), tone = BadgeTone.INFO)
+                        if (online && currentEvent.syncError != null) {
+                            SecondaryButton(
+                                tr("Reintentar publicación", "Retry publishing"),
+                                { container.syncCoordinator.enqueueEventSync(eventId) },
+                                Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
                     // Sin servidor no hay enlace público: el QR y el kiosco no existen en la edición local.
                     if (!BuildConfig.LOCAL_ONLY) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        SecondaryButton(tr("QR del evento", "Event QR"), { showEventQr = true }, Modifier.weight(1f), enabled = currentEvent != null, icon = Icons.Default.QrCode)
-                        SecondaryButton(tr("Kiosco", "Kiosk"), onKiosk, Modifier.weight(1f), icon = Icons.Default.Tv)
+                        val published = currentEvent?.publicUrl?.isNotBlank() == true
+                        SecondaryButton(tr("QR del evento", "Event QR"), { showEventQr = true }, Modifier.weight(1f), enabled = published, icon = Icons.Default.QrCode)
+                        SecondaryButton(tr("Kiosco", "Kiosk"), onKiosk, Modifier.weight(1f), enabled = published, icon = Icons.Default.Tv)
                     }
-                    if (currentEvent?.status == "ACTIVE") {
+                    if (currentEvent?.status == "ACTIVE" && (BuildConfig.LOCAL_ONLY || currentEvent.pendingRequest == null)) {
                         SecondaryButton(
                             if (finishingEvent) tr("Finalizando…", "Finishing…") else tr("Finalizar evento", "Finish event"),
                             { confirmFinishEvent = true },
@@ -1304,7 +1318,10 @@ private fun chooseCameraFormat(provider: ProcessCameraProvider, selector: Camera
     val quality = if (supportedQualities.isEmpty()) wanted else order.drop(order.indexOf(wanted)).firstOrNull { it in supportedQualities } ?: wanted
     val ranges = info?.let { runCatching { it.supportedFrameRateRanges }.getOrNull() }.orEmpty()
     val wantedFps = if (settings.frame_rate >= 60) 60 else 30
-    val fps = if (ranges.isEmpty() || ranges.any { it.upper == wantedFps }) wantedFps else 30
+    // Los rangos globales de CameraInfo no siempre describen los FPS de VideoCapture
+    // para la calidad elegida. Solicitamos los FPS configurados y dejamos que bind
+    // confirme la combinación real antes de bajar a 30.
+    val fps = wantedFps
     val label = when (quality) {
         Quality.UHD -> "4K"
         Quality.FHD -> "1080p"

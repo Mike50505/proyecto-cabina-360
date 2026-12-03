@@ -40,6 +40,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
 import retrofit2.HttpException
 import java.io.File
+import java.io.IOException
 import java.io.RandomAccessFile
 import java.security.MessageDigest
 import java.time.Instant
@@ -221,7 +222,19 @@ class SyncRepository(
         }
         uploadDao.upsert(UploadTask(video.id, session.id, file.length(), file.length(), "VERIFYING", null))
         videoDao.upsert(video.copy(uploadState = "VERIFYING"))
-        val completed = api.completeUpload(session.id)
+        val completed = try {
+            api.completeUpload(session.id)
+        } catch (error: HttpException) {
+            if (error.code() != 409) throw error
+            // La verificación puede haber terminado aunque la respuesta POST se pierda.
+            // Consultar el estado hace que completar sea recuperable sin volver a enviar el video.
+            val current = api.upload(session.id)
+            when (current.status) {
+                "COMPLETED" -> current
+                "VERIFYING" -> throw IOException("El servidor sigue verificando la entrega. Se reintentará automáticamente.")
+                else -> throw error
+            }
+        }
         videoDao.upsert(
             video.copy(
                 sha256 = digest,
@@ -238,6 +251,7 @@ class SyncRepository(
 
     suspend fun pendingProcessing() = videoDao.pendingProcessing()
     suspend fun pendingUploads() = videoDao.pendingUploads()
+    suspend fun eventIdForUpload(videoId: String): String? = videoDao.get(videoId)?.eventId
     suspend fun hasUploadSession(videoId: String) = uploadDao.get(videoId)?.uploadId != null
 
     suspend fun deleteRemote(videoId: String) = withContext(Dispatchers.IO) {
@@ -312,6 +326,14 @@ class SyncCoordinator(private val context: Context, private val preferences: Ope
         workManager.enqueueUniqueWork("process-$videoId", ExistingWorkPolicy.REPLACE, request)
     }
 
+    fun enqueueEventSync(eventId: String) {
+        val request = OneTimeWorkRequestBuilder<EventSyncWorker>()
+            .setInputData(androidx.work.workDataOf(EVENT_ID to eventId))
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
+            .build()
+        workManager.enqueueUniqueWork("event-sync-$eventId", ExistingWorkPolicy.KEEP, request)
+    }
     suspend fun enqueueUpload(videoId: String) {
         val allowMobile = preferences.uploadOnMobileData.first()
         val constraints = Constraints.Builder()
@@ -343,7 +365,38 @@ class SyncCoordinator(private val context: Context, private val preferences: Ope
         workManager.cancelUniqueWork("upload-$videoId").result.get()
     }
 
-    companion object { const val VIDEO_ID = "video_id" }
+    companion object {
+        const val VIDEO_ID = "video_id"
+        const val EVENT_ID = "event_id"
+    }
+}
+
+class EventSyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+    override suspend fun doWork(): Result {
+        val id = inputData.getString(SyncCoordinator.EVENT_ID) ?: return Result.failure()
+        val repository = (applicationContext as Cabina360Application).container.eventRepository
+        return try {
+            repository.syncPending(id)
+            Result.success()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: HttpException) {
+            if (!isPermanentEventSyncError(error.code())) return Result.retry()
+            repository.noteSyncError(id, eventSyncMessage(error))
+            Result.failure()
+        } catch (_: Exception) {
+            Result.retry()
+        }
+    }
+}
+
+private fun isPermanentEventSyncError(code: Int): Boolean = code == 405 || isPermanentUploadError(code)
+
+private fun eventSyncMessage(error: HttpException): String = when (error.code()) {
+    400 -> "El servidor rechazó el evento. Revisa la categoría o el cupo de tu plan."
+    403 -> "El plan no permite publicar este evento. Verifica tu suscripción."
+    404, 405 -> "La sincronización de eventos aún no está disponible en el servidor."
+    else -> "El evento sigue guardado en el teléfono y requiere revisión para publicarse."
 }
 
 class ProcessingWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
@@ -360,8 +413,19 @@ class ProcessingWorker(context: Context, params: WorkerParameters) : CoroutineWo
 class UploadWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val id = inputData.getString(SyncCoordinator.VIDEO_ID) ?: return Result.failure()
-        val repository = (applicationContext as Cabina360Application).container.syncRepository
+        val container = (applicationContext as Cabina360Application).container
+        val repository = container.syncRepository
         return try {
+            repository.eventIdForUpload(id)?.let { eventId ->
+                try {
+                    container.eventRepository.syncPending(eventId)
+                } catch (error: HttpException) {
+                    if (isPermanentEventSyncError(error.code())) {
+                        container.eventRepository.noteSyncError(eventId, eventSyncMessage(error))
+                    }
+                    return Result.retry()
+                }
+            }
             if (repository.upload(id)) Result.success() else Result.failure()
         } catch (cancelled: CancellationException) {
             throw cancelled

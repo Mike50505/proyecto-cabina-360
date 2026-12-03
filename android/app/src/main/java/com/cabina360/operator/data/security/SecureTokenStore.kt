@@ -45,14 +45,24 @@ class SecureTokenStore(context: Context) {
     fun readOfflineAccess(): String? = decrypt(preferences.getString(OFFLINE_ACCESS, null))
 
     @Synchronized
-    fun writeOfflineAccess(value: String, userId: String, operatorId: String) {
+    fun readProfile(): String? = decrypt(preferences.getString(PROFILE, null))
+
+    @Synchronized
+    fun writeProfile(value: String, userId: String, operatorId: String) =
+        writeBoundProfile(PROFILE, value, userId, operatorId)
+
+    @Synchronized
+    fun writeOfflineAccess(value: String, userId: String, operatorId: String) =
+        writeBoundProfile(OFFLINE_ACCESS, value, userId, operatorId)
+
+    private fun writeBoundProfile(key: String, value: String, userId: String, operatorId: String) {
         val access = requireNotNull(read()).access
         val claims = kotlinx.serialization.json.Json.parseToJsonElement(
             String(java.util.Base64.getUrlDecoder().decode(access.split('.')[1]), Charsets.UTF_8),
         ) as kotlinx.serialization.json.JsonObject
         fun claim(name: String) = (claims[name] as? kotlinx.serialization.json.JsonPrimitive)?.content
         check(claim("user_id") == userId && claim("operator_id") == operatorId) { "Cambió la sesión." }
-        check(preferences.edit().putString(OFFLINE_ACCESS, encrypt(value)).commit())
+        check(preferences.edit().putString(key, encrypt(value)).commit())
     }
 
     private fun key(): SecretKey {
@@ -93,6 +103,7 @@ class SecureTokenStore(context: Context) {
         const val ACCESS = "access"
         const val REFRESH = "refresh"
         const val OFFLINE_ACCESS = "offline_access"
+        const val PROFILE = "profile"
         const val IV_SIZE = 12
     }
 }

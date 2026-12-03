@@ -1,0 +1,394 @@
+<!doctype html>
+<html lang="es-MX">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Proyecto final de Desarrollo de Aplicaciones Móviles. Caso de negocio, arquitectura, reglas, contrato de API y defensa de bingla360.">
+<title>bingla360 | Documentación del proyecto final</title>
+<style>
+:root {
+  color-scheme: light;
+  --ink: #191b34;
+  --muted: #464c65;
+  --brand: #4935a1;
+  --deep: #1c183e;
+  --lavender: #eeebfa;
+  --rule: #d8d6e7;
+  --paper: #fff;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: #f3f3fa; color: var(--ink); font: 16px/1.55 "DejaVu Sans", Arial, sans-serif; }
+a { color: var(--brand); text-underline-offset: .17em; }
+a:focus-visible { outline: 2px solid #6c53eb; outline-offset: 3px; }
+main { max-width: 950px; margin: auto; padding: 30px 22px 64px; }
+.chapter, .cover { margin: 0 0 20px; padding: 38px 48px; background: var(--paper); border: 1px solid var(--rule); border-radius: 16px; scroll-margin-top: 16px; }
+.cover { background: var(--deep); color: #fff; border: none; }
+.cover a { color: #fff; }
+.brand { letter-spacing: -.045em; font-weight: 800; font-size: 1.5em; color: #e1d9ff; }
+.kicker { color: var(--brand); font-size: .76em; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; margin: 0 0 .5em; }
+.cover .kicker { color: #ddd2ff; margin-top: 1.5em; }
+h1, h2, h3 { line-height: 1.18; margin: 0 0 .52em; }
+h1 { font-size: clamp(2.3rem, 6vw, 4.65rem); letter-spacing: -.058em; }
+h2 { font-size: clamp(1.65rem, 3.5vw, 2.45rem); letter-spacing: -.037em; }
+h3 { font-size: 1.12em; margin-top: 1.15em; }
+p { margin: 0 0 .72em; }
+.lead { font-size: 1.13em; color: var(--muted); max-width: 68ch; }
+.cover .lead { color: #e9e4f5; max-width: 59ch; }
+.cover nav { margin-top: 1.8em; border-top: 1px solid #666184; padding-top: 1.2em; }
+.cover nav h2 { font-size: 1.12em; letter-spacing: 0; }
+.cover nav ol { columns: 2; column-gap: 2em; margin-bottom: 0; }
+.cover nav li { break-inside: avoid; }
+.pdf-link { display: inline-block; margin-top: 1.5em; font-size: .9em; }
+ul, ol { padding-left: 1.45em; margin: 0 0 .8em; }
+li { margin-bottom: .32em; }
+small, .small, .sources { font-size: .85em; }
+.sources { margin: 1em 0 0; padding-top: .55em; border-top: 1px solid var(--rule); color: var(--muted); }
+.table { overflow-x: auto; margin: .6em 0 .85em; }
+table { width: 100%; border-collapse: collapse; font-size: .92em; }
+th, td { padding: .52em .62em; text-align: left; vertical-align: top; border-bottom: 1px solid var(--rule); }
+th { background: var(--lavender); color: #2e2267; }
+tbody tr:nth-child(even) { background: #faf9fd; }
+tr { break-inside: avoid; }
+code { font-family: "DejaVu Sans Mono", monospace; font-size: .87em; overflow-wrap: anywhere; }
+pre { margin: .52em 0 .85em; padding: .75em .95em; background: #f4f2fa; border: 1px solid var(--rule); border-radius: 7px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+pre code { font-size: .88em; }
+.note, .flow { padding: .7em .9em; margin: .7em 0; background: var(--lavender); border-left: 4px solid var(--brand); }
+.note p:last-child, .flow p:last-child { margin-bottom: 0; }
+.flow { font-weight: 700; color: #2e2267; }
+.api td:first-child { width: 37%; }
+.api td:nth-child(2) { width: 20%; }
+section > :last-child { margin-bottom: 0; }
+@media (max-width: 620px) {
+  main { padding: 12px 10px 24px; }
+  .chapter, .cover { padding: 24px 18px; }
+  .cover nav ol { columns: 1; }
+  table { min-width: 420px; }
+}
+@page {
+  size: A4;
+  margin: 15mm 16mm 17mm;
+  @bottom-left { content: "bingla360  /  Proyecto final"; color: #464c65; font-size: 8pt; }
+  @bottom-right { content: counter(page) " / " counter(pages); color: #464c65; font-size: 8pt; }
+}
+@media print {
+  body { background: #fff; font-size: 10.2pt; line-height: 1.43; }
+  main { max-width: none; padding: 0; }
+  .chapter, .cover { padding: 0; margin: 0; border: 0; border-radius: 0; }
+  .chapter { break-before: page; }
+  .cover { color: var(--ink); background: #fff; border-top: 7pt solid var(--brand); padding: 11mm 0 0; }
+  .cover .kicker, .cover .brand, .cover a { color: var(--brand); }
+  .cover .lead { color: var(--muted); }
+  .cover nav { border-color: var(--rule); }
+  .pdf-link { display: none; }
+  .table { overflow: visible; }
+  h1 { font-size: 46pt; }
+  h2 { font-size: 23pt; }
+  h2, h3 { break-after: avoid; }
+  pre, .note, .flow { break-inside: avoid; }
+  p { orphans: 2; widows: 2; }
+}
+</style>
+</head>
+<body>
+<main>
+<header class="cover" id="inicio">
+  <div class="brand">bingla360</div>
+  <p class="kicker">Desarrollo de Aplicaciones Móviles · Módulo 3 · Agosto–diciembre 2026</p>
+  <h1>Documentación<br>del proyecto final</h1>
+  <p class="lead">Aplicación Android para operar cabinas de video 360 y entregar las grabaciones a los invitados mediante un código QR.</p>
+  <p><strong>Edición de referencia para la defensa</strong> · bingla360 Full · Android 0.1.0</p>
+  <p class="small">API publicada en <a href="https://videos.mesaramos.com/api/v1/health/">videos.mesaramos.com</a>.</p>
+  <nav aria-labelledby="indice">
+    <h2 id="indice">Índice</h2>
+    <ol>
+      <li><a href="#problema">Problema y usuarios</a></li>
+      <li><a href="#arquitectura">Arquitectura y persistencia</a></li>
+      <li><a href="#datos">Modelo de datos</a></li>
+      <li><a href="#reglas">Estados y reglas de dominio</a></li>
+      <li><a href="#auth-api">API de autenticación y operación</a></li>
+      <li><a href="#eventos-api">API de eventos y videos</a></li>
+      <li><a href="#entrega-api">API de cargas y galería pública</a></li>
+      <li><a href="#seguridad">Seguridad y secretos</a></li>
+      <li><a href="#instalacion">Instalación y recuperación</a></li>
+      <li><a href="#defensa">Pruebas, rúbrica y defensa</a></li>
+      <li><a href="#pendientes">Límites, IA y entrega</a></li>
+    </ol>
+  </nav>
+  <a class="pdf-link" href="documentacion-bingla360.pdf">Abrir versión PDF</a>
+</header>
+
+<section class="chapter" id="problema" aria-labelledby="h-problema">
+  <p class="kicker">01 · Caso de negocio</p>
+  <h2 id="h-problema">Problema y usuarios</h2>
+  <p class="lead">En una boda, graduación o fiesta, el operador debe grabar a varios grupos, aplicarles el mismo estilo y entregar a cada invitado el video correcto mientras la cabina sigue atendiendo.</p>
+  <p>bingla360 reúne la configuración del evento, la grabación con efectos y la entrega en un solo flujo. El operador puede reutilizar el diseño del evento —marco, textos, música y efectos— en las distintas tomas. El invitado abre el enlace del QR en su navegador. Esa entrega funciona sin instalar una app ni crear una cuenta.</p>
+  <div class="table"><table>
+    <thead><tr><th scope="col">Persona</th><th scope="col">Necesidad y forma de uso</th></tr></thead>
+    <tbody>
+      <tr><td><strong>Propietario</strong></td><td>Configura eventos, supervisa las grabaciones, consulta su plan y puede eliminar eventos o videos de su negocio.</td></tr>
+      <tr><td><strong>Empleado</strong></td><td>Opera la cabina, consulta eventos del negocio, graba y entrega videos. Puede repetir una toma reciente.</td></tr>
+      <tr><td><strong>Invitado</strong></td><td>Abre por QR una grabación individual o la galería habilitada del evento. Cuando el video está listo, puede reproducirlo y descargarlo.</td></tr>
+      <tr><td><strong>Administrador del servicio</strong></td><td>Gestiona usuarios, operadores, membresías, planes y suscripciones en Django Admin. La gestión del pago es manual.</td></tr>
+    </tbody>
+  </table></div>
+  <h3>Ejemplo de uso</h3>
+  <ol>
+    <li>El propietario crea el evento «Graduación de ejemplo» y selecciona su categoría y el estilo de grabación.</li>
+    <li>Con el evento activo, el operador graba una toma, revisa el resultado y decide aceptarla o repetirla.</li>
+    <li>La app muestra el QR individual. Mientras la carga o preparación sigue en curso, el navegador informa al invitado y permite esperar.</li>
+    <li>Cuando el servidor marca el video como disponible, el invitado lo reproduce o lo descarga. Al cerrar el evento se calcula hasta cuándo se conserva su contenido.</li>
+  </ol>
+  <div class="note"><strong>Resultado que se puede demostrar.</strong> Una toma de prueba pasa de la cámara del operador al navegador de un segundo teléfono. Se puede comprobar que corresponde al evento elegido y que el QR individual lleva al video correcto.</div>
+</section>
+
+<section class="chapter" id="arquitectura" aria-labelledby="h-arquitectura">
+  <p class="kicker">02 · Diseño técnico</p>
+  <h2 id="h-arquitectura">Arquitectura y persistencia</h2>
+  <div class="flow">
+    <p>Teléfono Android → HTTPS → Cloudflare Tunnel → Caddy → API Django → PostgreSQL</p>
+    <p>Navegador del invitado → HTTPS → galería Django → medios en Cloudflare R2</p>
+  </div>
+  <div class="table"><table>
+    <thead><tr><th scope="col">Pieza</th><th scope="col">Responsabilidad</th></tr></thead>
+    <tbody>
+      <tr><td><strong>Vista</strong> · Kotlin y Jetpack Compose</td><td>Dibuja el estado, navega y pasa las acciones a los ViewModels. Ejemplos en <code>AppUi.kt</code> y <code>CaptureUi.kt</code>.</td></tr>
+      <tr><td><strong>ViewModel</strong> · MVVM</td><td><code>HomeViewModel</code> expone eventos, carga y error. Los ViewModels de captura coordinan las operaciones y actualizan la vista con estado observable.</td></tr>
+      <tr><td><strong>Modelo y repositorios</strong></td><td>Los repositorios coordinan Room, archivos y red. <code>CabinaApi.kt</code> define llamadas REST con Retrofit. <code>AppContainer.kt</code> conecta las dependencias según la edición.</td></tr>
+      <tr><td><strong>API propia</strong> · Django REST Framework</td><td>Verifica la sesión, valida entradas, aplica reglas del negocio y responde con JSON. PostgreSQL 17 conserva las relaciones y estados centrales.</td></tr>
+      <tr><td><strong>Tareas y archivos</strong></td><td>Redis sirve de intermediario para Celery y almacena datos temporales como los límites de frecuencia. Celery procesa medios con FFmpeg cuando corresponde y ejecuta tareas de retención. R2 almacena los medios definitivos del despliegue.</td></tr>
+    </tbody>
+  </table></div>
+  <h3>Qué sobrevive al cerrar la app</h3>
+  <p>Room persiste en SQLite las tablas <code>events</code>, <code>videos</code>, <code>reserved_tokens</code>, <code>upload_tasks</code> y los presets de grabación. La base incluye migraciones locales. Las filas guardan metadatos y rutas. Los MP4 son archivos de la app. DataStore recuerda preferencias, incluido el último correo. Los tokens de sesión usan almacenamiento cifrado.</p>
+  <h3>Por qué se eligió esta arquitectura</h3>
+  <p>Room permite recuperar la cola de trabajo tras reiniciar. WorkManager programa el procesamiento y los reintentos. Dividir las cargas permite enviar solo los bloques que faltan después de un corte. PostgreSQL protege las relaciones con claves y restricciones, mientras R2 almacena los archivos de mayor tamaño.</p>
+  <h3>Dos ediciones Android</h3>
+  <p><strong>Full</strong> reúne sesiones, eventos en servidor, QR y cargas reanudables. <strong>Local</strong> utiliza Room como fuente de verdad y guarda cada grabación en el dispositivo. Su manifiesto carece de permiso <code>INTERNET</code>. La defensa usa Full para acreditar el recorrido móvil, API y PostgreSQL.</p>
+  <p class="sources">Código para seguir el recorrido en <code>android/app/src/main/java/com/cabina360/operator/</code>. Infraestructura en <code>docker-compose.yml</code>, <code>docker-compose.cloudflare.yml</code> y <code>docs/deploy-debian-cloudflare.md</code>.</p>
+</section>
+
+<section class="chapter" id="datos" aria-labelledby="h-datos">
+  <p class="kicker">03 · PostgreSQL</p>
+  <h2 id="h-datos">Modelo de datos</h2>
+  <p class="lead">El operador representa al negocio. La membresía relaciona una cuenta personal con ese negocio y define las acciones que puede realizar.</p>
+  <div class="flow">
+    <p>Usuario → Membresía ← Operador → Evento → Video → Sesión de carga → Parte</p>
+    <p>Operador → Suscripción ← Plan &nbsp;·&nbsp; Tipo de evento → Evento → Token reservado</p>
+  </div>
+  <div class="table"><table>
+    <thead><tr><th scope="col">Entidad</th><th scope="col">Qué guarda</th><th scope="col">Relación principal</th></tr></thead>
+    <tbody>
+      <tr><td><code>User</code></td><td>Correo, nombre y estado de cuenta.</td><td>Se vincula a un operador mediante una membresía.</td></tr>
+      <tr><td><code>Operator</code> y <code>OperatorMembership</code></td><td>Datos del negocio y rol <code>OWNER</code> o <code>EMPLOYEE</code>.</td><td>El negocio reúne membresías, dispositivos, suscripciones y eventos.</td></tr>
+      <tr><td><code>Plan</code> y <code>Subscription</code></td><td>Cuotas, retención, precio y vigencia.</td><td>Una suscripción une al operador con un plan.</td></tr>
+      <tr><td><code>Device</code></td><td>Identificador de instalación, nombre, plataforma y última actividad.</td><td>Pertenece a un operador y registra la cuenta que lo dio de alta.</td></tr>
+      <tr><td><code>EventType</code> y <code>Event</code></td><td>Categoría, fecha, configuración, publicación y fechas de ciclo.</td><td>Cada evento pertenece a un operador y referencia un tipo.</td></tr>
+      <tr><td><code>EventBrandingAsset</code></td><td>Huella SHA-256, tipo, tamaño y referencia a un logo o portada.</td><td>Un evento puede tener varios recursos.</td></tr>
+      <tr><td><code>ReservedVideoToken</code> y <code>Video</code></td><td>Enlace reservado, UUID del clip, estado, tamaño y referencias a archivos.</td><td>Cada video pertenece a un evento y se vincula a su token reservado.</td></tr>
+      <tr><td><code>UploadSession</code> y <code>UploadPart</code></td><td>Progreso, vencimiento, posición de cada parte, tamaño y checksum.</td><td>Un video puede tener sesiones. Una sesión recibe varias partes.</td></tr>
+      <tr><td><code>PublicVideoAccess</code></td><td>Actividad de visualización, reproducción y descarga.</td><td>Varios registros de acceso pueden corresponder a un video.</td></tr>
+    </tbody>
+  </table></div>
+  <p>El <strong>UUID</strong> identifica recursos internos de forma estable. El <strong>token público</strong> identifica el enlace que puede abrir el invitado. El <strong>checksum SHA-256</strong> permite comprobar que los bytes recibidos coinciden con los esperados.</p>
+  <p class="sources">Definiciones y restricciones en <code>backend/apps/*/models.py</code> y <code>backend/apps/*/migrations/</code>.</p>
+</section>
+
+<section class="chapter" id="reglas" aria-labelledby="h-reglas">
+  <p class="kicker">04 · Comportamiento</p>
+  <h2 id="h-reglas">Estados y reglas de dominio</h2>
+  <div class="table"><table>
+    <thead><tr><th scope="col">Entidad</th><th scope="col">Ciclo y casos especiales</th></tr></thead>
+    <tbody>
+      <tr><td><strong>Evento</strong></td><td><code>DRAFT → ACTIVE → FINISHED → EXPIRED</code>. El borrador puede iniciarse y el activo puede finalizarse. Finalizar calcula <code>retention_until</code> con los días del plan. La eliminación desactiva el acceso y usa <code>PENDING_DELETE → DELETED</code>. Los eventos creados offline se guardan con UUID, se encolan en Android y se publican de forma idempotente al recuperar conexión.</td></tr>
+      <tr><td><strong>Video</strong></td><td><code>PENDING_UPLOAD → UPLOADING → VERIFYING → UPLOADED → PROCESSING → READY</code> es el recorrido nominal. Fallos de procesamiento o integridad pueden terminar en <code>FAILED</code> o <code>CORRUPT</code>. La retención y el borrado usan <code>EXPIRED</code>, <code>PENDING_DELETE</code> y <code>DELETED</code>.</td></tr>
+      <tr><td><strong>Sesión de carga</strong></td><td><code>CREATED → RECEIVING → VERIFYING → COMPLETED</code>. Alternativas <code>FAILED</code>, <code>ABORTED</code> o <code>EXPIRED</code>. Completar la subida confirma la recepción del archivo. El video queda listo cuando termina la preparación.</td></tr>
+      <tr><td><strong>Token individual</strong></td><td><code>AVAILABLE → ASSIGNED → READY</code>. La expiración usa <code>EXPIRED</code>. Un enlace reservado puede mostrar «en preparación» antes de tener material disponible.</td></tr>
+      <tr><td><strong>Suscripción</strong></td><td><code>TRIAL</code> y <code>ACTIVE</code> habilitan acciones restringidas dentro de la vigencia. El plan de prueba permite tres videos con marca de agua. El permiso offline firmado dura hasta siete días o hasta el vencimiento del plan, lo que ocurra primero. Otros estados son <code>PAST_DUE</code>, <code>CANCELLED</code> y <code>EXPIRED</code>.</td></tr>
+    </tbody>
+  </table></div>
+  <ul>
+    <li><strong>Cupos y vigencia.</strong> Crear un evento requiere suscripción vigente y cupo mensual. Editar, iniciar y reservar enlaces también exige vigencia. La finalización de un evento activo sigue disponible tras el vencimiento si existe una política de retención.</li>
+    <li><strong>Permisos.</strong> Solo el propietario puede eliminar eventos. Un empleado puede descartar un video reciente de su operador dentro de la ventana de repetición, configurada en 30 minutos de forma predeterminada.</li>
+    <li><strong>Acciones inválidas.</strong> En Android la opción de borrar el evento aparece según el rol y se deshabilita durante operaciones pendientes de video. Django aplica sus propios permisos y valida las transiciones aunque la solicitud llegue directamente a la API.</li>
+    <li><strong>Reintentos.</strong> El servidor acepta repetir el inicio de un evento activo o la finalización de uno ya finalizado, sujeto a sus permisos. Las escrituras sensibles usan transacciones. El límite mensual se comprueba con el operador bloqueado durante el alta.</li>
+    <li><strong>Conflictos offline.</strong> Android conserva el UUID y la solicitud pendiente hasta recibir confirmación. El servidor publica el evento una sola vez al reintentar la misma solicitud. Si rechaza el permiso, vigencia o cupo, el evento y sus videos quedan locales para revisión; el QR no se habilita hasta publicar el evento.</li>
+  </ul>
+  <p class="sources">La lógica de negocio vive en <code>events/services.py</code>, <code>subscriptions/services.py</code>, <code>uploads/services.py</code>, <code>videos/services.py</code> y <code>operators/permissions.py</code>, bajo <code>backend/apps/</code>.</p>
+</section>
+
+<section class="chapter" id="auth-api" aria-labelledby="h-auth-api">
+  <p class="kicker">05 · Contrato REST</p>
+  <h2 id="h-auth-api">API de autenticación y operación</h2>
+  <p><strong>Base</strong> <code>https://videos.mesaramos.com/api/v1</code>. Añade la ruta indicada, incluida su barra final. En rutas privadas envía <code>Authorization: Bearer &lt;access&gt;</code>. Las entradas son JSON salvo en las cargas binarias y de imágenes. Las fechas de la API usan ISO 8601.</p>
+  <div class="table"><table class="api">
+    <thead><tr><th scope="col">Método y ruta</th><th scope="col">Acceso</th><th scope="col">Entrada y respuesta normal</th></tr></thead>
+    <tbody>
+      <tr><td><code>POST /auth/register/</code></td><td>Público</td><td>Correo, nombres, negocio y contraseña con confirmación. <strong>201</strong> con <code>user</code> y <code>operator</code>. Crea una membresía propietaria.</td></tr>
+      <tr><td><code>POST /auth/login/</code></td><td>Público</td><td><code>email</code>, <code>password</code>. <strong>200</strong> con <code>access</code>, <code>refresh</code>, <code>user</code> y <code>operator</code>.</td></tr>
+      <tr><td><code>POST /auth/google/</code></td><td>Público</td><td><code>id_token</code> de Google. <strong>200</strong> con tokens y perfil si la integración está configurada. <strong>503</strong> si falta configuración.</td></tr>
+      <tr><td><code>POST /auth/refresh/</code></td><td>Refresh válido</td><td><code>refresh</code>. <strong>200</strong> con un nuevo par de tokens. El servidor sustituye el refresh anterior.</td></tr>
+      <tr><td><code>POST /auth/logout/</code></td><td>Sesión</td><td><code>refresh</code>. <strong>204</strong> sin cuerpo. El servidor incluye ese refresh en la lista de revocados.</td></tr>
+      <tr><td><code>GET · PATCH /auth/me/</code></td><td>Sesión</td><td>Consulta el perfil o modifica <code>first_name</code> y <code>last_name</code>. <strong>200</strong> con <code>user</code> y <code>operator</code>.</td></tr>
+      <tr><td><code>POST /auth/password/</code></td><td>Sesión</td><td>Contraseña actual, nueva y confirmación. <strong>200</strong> con mensaje y tokens nuevos.</td></tr>
+      <tr><td><code>POST /auth/password/reset/</code></td><td>Público</td><td><code>email</code>. <strong>200</strong> con mensaje genérico. La entrega de correo depende del entorno.</td></tr>
+      <tr><td><code>GET · POST /auth/password/reset/{uid}/{token}/</code></td><td>Enlace válido</td><td><strong>200</strong> HTML con formulario o confirmación. POST recibe nueva contraseña y confirmación. <strong>410</strong> si el enlace deja de ser válido.</td></tr>
+      <tr><td><code>GET /subscription/</code></td><td>Sesión</td><td><strong>200</strong> con estado, vigencia, plan y uso. Sin suscripción, devuelve <code>status: NONE</code> y <code>plan: null</code>.</td></tr>
+      <tr><td><code>GET · POST /devices/</code></td><td>Sesión</td><td><strong>200</strong> con dispositivos del negocio. POST recibe <code>installation_id</code>, nombre, plataforma y versión. <strong>201</strong> con el registro.</td></tr>
+      <tr><td><code>GET /health/</code><br><code>GET /health/live/</code></td><td>Público</td><td><strong>200</strong> con salud de dependencias o con disponibilidad básica del proceso. <code>/health/</code> puede devolver <strong>503</strong>.</td></tr>
+      <tr><td><code>GET /operations/metrics/</code></td><td>Token de métricas</td><td><strong>200</strong> con métricas operativas. <strong>404</strong> si falta el token configurado o es incorrecto.</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section class="chapter" id="eventos-api" aria-labelledby="h-eventos-api">
+  <p class="kicker">06 · Contrato REST</p>
+  <h2 id="h-eventos-api">API de eventos y videos</h2>
+  <p>Todas las rutas de esta tabla requieren sesión. <code>{id}</code> es el UUID del evento y <code>{video}</code> el UUID de la grabación. Los listados indicados devuelven arreglos JSON.</p>
+  <div class="table"><table class="api">
+    <thead><tr><th scope="col">Método y ruta</th><th scope="col">Resultado</th><th scope="col">Qué recibe o devuelve</th></tr></thead>
+    <tbody>
+      <tr><td><code>GET /event-types/</code></td><td><strong>200</strong></td><td>Catálogo activo con <code>id</code>, <code>code</code>, <code>name</code> e <code>icon</code>.</td></tr>
+      <tr><td><code>GET /events/</code></td><td><strong>200</strong></td><td>Resumen de los eventos del operador. Android filtra su lista por nombre, categoría y estado.</td></tr>
+      <tr><td><code>POST /events/</code></td><td><strong>201</strong></td><td>Nombre, tipo, fecha y configuración. Admite descripción y tamaño inicial del lote de tokens. Devuelve el evento en borrador, su URL pública y el lote reservado.</td></tr>
+      <tr><td><code>GET /events/{id}/</code></td><td><strong>200</strong></td><td>Detalle del evento, con configuración, enlaces, estados y tokens reservados.</td></tr>
+      <tr><td><code>PATCH · PUT /events/{id}/</code></td><td><strong>200</strong></td><td>Actualización parcial o completa. Devuelve el evento actualizado. <code>settings_version</code> aumenta cuando cambia su configuración.</td></tr>
+      <tr><td><code>DELETE /events/{id}/</code></td><td><strong>204</strong></td><td>Solo propietario. Deshabilita el acceso público y programa el borrado. Sin cuerpo.</td></tr>
+      <tr><td><code>POST /events/{id}/start/</code></td><td><strong>200</strong></td><td>Inicia el borrador. Devuelve el evento activo.</td></tr>
+      <tr><td><code>POST /events/{id}/finish/</code></td><td><strong>200</strong></td><td>Finaliza el evento activo. Devuelve el evento y el fin de su retención.</td></tr>
+      <tr><td><code>POST /events/{id}/video-tokens/reserve/</code></td><td><strong>201</strong></td><td><code>quantity</code> de 1 a 100. Devuelve los tokens reservados, con URL y estado.</td></tr>
+      <tr><td><code>GET · PUT /events/{id}/branding/{sha256}/</code></td><td><strong>200 · 201</strong></td><td>GET entrega la imagen. PUT recibe <code>file</code> multipart, valida PNG, JPEG o WebP, hasta 5 MiB y con la huella indicada. Devuelve metadatos.</td></tr>
+      <tr><td><code>GET /events/{id}/videos/</code></td><td><strong>200</strong></td><td>Videos del evento con estado, URL pública y detalle de progreso disponible.</td></tr>
+      <tr><td><code>GET · DELETE /videos/{video}/</code></td><td><strong>200 · 204</strong></td><td>GET devuelve el video. DELETE retira el contenido según el rol y la ventana de repetición.</td></tr>
+    </tbody>
+  </table></div>
+  <p>En Full, al guardar un evento nuevo, la app llama a <code>POST /events/</code> y después a <code>/start/</code>. Para asociar un video al evento, la app crea la sesión mediante <code>POST /uploads/</code>.</p>
+  <p class="sources">Origen del contrato en <code>backend/apps/events/api_urls.py</code>, <code>events/views.py</code>, <code>events/serializers.py</code> y <code>videos/urls.py</code>.</p>
+</section>
+
+<section class="chapter" id="entrega-api" aria-labelledby="h-entrega-api">
+  <p class="kicker">07 · Contrato REST y portal web</p>
+  <h2 id="h-entrega-api">API de cargas y galería pública</h2>
+  <div class="table"><table class="api">
+    <thead><tr><th scope="col">Ruta privada</th><th scope="col">Resultado</th><th scope="col">Qué recibe o devuelve</th></tr></thead>
+    <tbody>
+      <tr><td><code>POST /uploads/</code></td><td><strong>201 · 200</strong></td><td>Requiere <code>Idempotency-Key</code>, <code>video_uuid</code>, <code>event_uuid</code>, <code>public_video_token</code>, <code>original_filename</code>, <code>size_bytes</code>, <code>sha256</code> y <code>mime_type</code> (<code>video/mp4</code>). Admite <code>duration_ms</code> y <code>processing_config</code>. Devuelve la sesión con <code>id</code>, <code>video</code>, <code>status</code>, <code>part_size_bytes</code> y <code>received_parts</code>.</td></tr>
+      <tr><td><code>GET /uploads/{id}/</code></td><td><strong>200</strong></td><td>Devuelve sesión, progreso y partes confirmadas. Sirve para retomar una transferencia.</td></tr>
+      <tr><td><code>PUT /uploads/{id}/parts/{n}/</code></td><td><strong>201 · 200</strong></td><td>Envía un bloque <code>application/octet-stream</code>. Admite <code>X-Part-SHA256</code>. Devuelve número, posición, tamaño y huella.</td></tr>
+      <tr><td><code>POST /uploads/{id}/complete/</code></td><td><strong>200</strong></td><td>Comprueba partes, tamaño total y SHA-256. Devuelve la sesión y el video asociado.</td></tr>
+      <tr><td><code>POST /uploads/{id}/abort/</code></td><td><strong>200</strong></td><td>Aborta la sesión y devuelve su estado.</td></tr>
+    </tbody>
+  </table></div>
+  <p>Las partes se numeran desde cero y el tamaño lo fija la sesión. La última puede ser más corta. Repetir una creación con la misma clave y los mismos datos recupera la sesión. Una parte repetida con los mismos bytes se reconoce. Si cambian, se devuelve un conflicto.</p>
+  <div class="table"><table class="api">
+    <thead><tr><th scope="col">Ruta pública GET</th><th scope="col">Resultado</th><th scope="col">Contenido</th></tr></thead>
+    <tbody>
+      <tr><td><code>/e/{token}/</code><br><code>/e/{token}/cover/</code></td><td><strong>200 · 410</strong></td><td>Galería HTML o portada. Un evento no disponible devuelve <strong>410</strong>. Una portada ausente devuelve <strong>404</strong>.</td></tr>
+      <tr><td><code>/v/{token}/</code><br><code>/v/{token}/thumbnail/</code></td><td><strong>200</strong></td><td>Página del video listo o en preparación. La imagen de miniatura tiene su propia ruta. La página vencida devuelve <strong>410</strong> y la miniatura ausente, <strong>404</strong>.</td></tr>
+      <tr><td><code>/v/{token}/stream/</code><br><code>/v/{token}/download/</code></td><td><strong>200 · 206</strong></td><td>Entrega del MP4 o de un rango de bytes. La descarga solicita guardarlo como archivo. Un rango inválido devuelve <strong>416</strong>. Un video no publicable devuelve <strong>404</strong>.</td></tr>
+    </tbody>
+  </table></div>
+  <p>Las rutas públicas se agregan al dominio, sin <code>/api/v1</code>. En modo <code>signed</code> los medios habilitados pueden devolver <strong>302</strong> hacia una URL temporal de R2.</p>
+  <p class="sources">Contrato en <code>backend/apps/uploads/</code>, <code>events/public_urls.py</code> y <code>events/views.py</code>.</p>
+</section>
+
+<section class="chapter" id="seguridad" aria-labelledby="h-seguridad">
+  <p class="kicker">08 · Acceso y configuración</p>
+  <h2 id="h-seguridad">Seguridad y secretos</h2>
+  <h3>Cómo se identifica al operador</h3>
+  <p>Tras iniciar sesión, Android usa un JWT de acceso para autorizar cada petición y un token de renovación cuando el acceso vence. La configuración predeterminada da 15 minutos al token de acceso y 30 días al refresh. El servidor verifica el JWT, carga el usuario y resuelve su membresía activa. Las consultas privadas se limitan al operador de esa membresía.</p>
+  <p>Al cerrar sesión, la app intenta revocar el refresh en la API y elimina la sesión local. Puede volver a mostrar el último correo guardado. Un token de acceso ya emitido puede seguir siendo válido hasta su vencimiento.</p>
+  <h3>Respuestas que ayudan a diagnosticar errores</h3>
+  <div class="table"><table>
+    <thead><tr><th scope="col">HTTP</th><th scope="col">Qué significa en este proyecto</th></tr></thead>
+    <tbody>
+      <tr><td><strong>400 · 422</strong></td><td>Datos inválidos o contenido inconsistente durante la carga. El servidor puede indicar el campo, tamaño o checksum afectado.</td></tr>
+      <tr><td><strong>401 · 403 · 404</strong></td><td>Sesión ausente o inválida, permiso insuficiente, o recurso privado fuera del alcance del operador. <code>404</code> también cubre recursos inexistentes.</td></tr>
+      <tr><td><strong>409 · 429</strong></td><td>Conflicto con una parte o una clave de idempotencia, o demasiadas solicitudes. Para <code>429</code>, consulta <code>Retry-After</code>.</td></tr>
+      <tr><td><strong>503 · 507</strong></td><td>Servicio o verificación temporalmente indisponible, o almacenamiento insuficiente.</td></tr>
+    </tbody>
+  </table></div>
+  <p>Los errores manejados por el formateador de la API incluyen <code>error.code</code>, <code>error.message</code> y <code>error.details</code>.</p>
+  <h3>Dónde se guardan las credenciales</h3>
+  <ul>
+    <li><strong>Servidor.</strong> El <code>.env</code> privado contiene <code>DJANGO_SECRET_KEY</code>, <code>JWT_SIGNING_KEY</code>, <code>POSTGRES_PASSWORD</code>, credenciales de R2 y el token del túnel. Puede incluir valores de SMTP y métricas cuando se habilitan. Las plantillas versionadas contienen marcadores.</li>
+    <li><strong>Firma Android.</strong> El almacén de claves y las contraseñas de firma viven fuera del repositorio. Gradle recibe la configuración mediante propiedades privadas como las de <code>~/.gradle/gradle.properties</code> o variables de entorno.</li>
+    <li><strong>Videos.</strong> El bucket R2 es privado. El servidor verifica que el enlace siga habilitado y que el video esté disponible antes de entregar el archivo o autorizar una URL temporal. Comparte el QR del evento solo con la audiencia prevista.</li>
+  </ul>
+  <p>Publicar los valores permitiría firmar tokens falsos, acceder a la base o al almacenamiento, o comprometer el túnel y la firma de la app.</p>
+</section>
+
+<section class="chapter" id="instalacion" aria-labelledby="h-instalacion">
+  <p class="kicker">09 · Reproducibilidad</p>
+  <h2 id="h-instalacion">Instalación y recuperación</h2>
+  <p><strong>Requisitos.</strong> Docker Engine y Compose v2 para servidor. JDK 17 y Android SDK 37 para compilar la app, con <code>ANDROID_HOME</code> o <code>sdk.dir</code> configurado. El APK requiere Android 8.0 (API 26) o posterior.</p>
+  <h3>Arranque local desde la raíz del repositorio</h3>
+  <ol>
+    <li>En una copia nueva, crea <code>.env</code> a partir de <code>.env.example</code>. Genera valores diferentes para las claves Django y JWT y define la contraseña de PostgreSQL.</li>
+    <li>Configura <code>DJANGO_SETTINGS_MODULE=config.settings.development</code>, <code>DJANGO_DEBUG=true</code>, <code>DJANGO_SECURE_SSL_REDIRECT=false</code>, <code>CADDY_SITE_ADDRESS=:80</code>, <code>PUBLIC_BASE_URL=http://localhost</code> y <code>EVENT_BASE_URL=http://localhost/e</code>.</li>
+  </ol>
+  <pre><code>docker compose up -d --build
+docker compose exec backend python manage.py migrate --noinput
+docker compose exec -T postgres sh -c \
+  'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
+  &lt; backend/sql/seed.sql
+docker compose exec backend python manage.py seed_demo
+curl -i http://localhost/api/v1/health/</code></pre>
+  <p>El arranque del backend aplica migraciones. El paso explícito también permite ejecutarlas por separado. <code>seed.sql</code> agrega datos de referencia y se puede repetir. <code>seed_demo</code> prepara una cuenta de prueba con un plan vigente e imprime la contraseña que usarás para iniciar sesión localmente.</p>
+  <h3>Compilación de Android</h3>
+  <pre><code>cd android
+./gradlew :app:assembleFullDebug :app:assembleLocalDebug</code></pre>
+  <p>Los APK de depuración aparecen en <code>android/app/build/outputs/apk/</code>, por edición. Full Debug usa <code>http://10.0.2.2/</code> por defecto en el emulador. Para un APK de entrega contra el dominio, configura la firma y ejecuta <code>./gradlew -Pcabina360ApiBaseUrl=https://videos.mesaramos.com/ :app:assembleFullRelease</code>.</p>
+  <h3>Servidor publicado y respaldos</h3>
+  <p>La rúbrica describe Render y Neon como infraestructura de referencia. Este proyecto usa Debian, Cloudflare Tunnel, PostgreSQL en Compose y R2. Configura la plantilla <code>.env.cloudflare.example</code>, combina ambos archivos Compose y apunta el túnel a Caddy. Las migraciones y el seed recrean esquema y catálogos. Recuperar eventos reales requiere respaldos de PostgreSQL y de los objetos multimedia.</p>
+  <p class="sources">Pasos de producción, firma y recuperación en <code>docs/deploy-debian-cloudflare.md</code>, <code>docs/operations.md</code> y <code>README.md</code>.</p>
+</section>
+
+<section class="chapter" id="defensa" aria-labelledby="h-defensa">
+  <p class="kicker">10 · Evidencias</p>
+  <h2 id="h-defensa">Pruebas, rúbrica y defensa</h2>
+  <p id="resultado-validacion"><strong>Comprobaciones registradas el 3 de diciembre de 2026.</strong> La suite del backend ejecutó 162 pruebas; las suites unitarias de Android ejecutaron 104 pruebas para Full y 104 para Local. Se compilaron APK Full Debug firmadas. La compilación verifica el código, pero no sustituye la prueba física del modo avión, la cámara y la sincronización contra el backend actualizado.</p>
+  <div class="table"><table>
+    <thead><tr><th scope="col">Requisito de la rúbrica</th><th scope="col">Cómo demostrarlo</th></tr></thead>
+    <tbody>
+      <tr><td>Interfaz, navegación, MVVM y SQLite</td><td>Recorrer Inicio, Eventos, edición, cámara y Cuenta. Mostrar los ViewModels y Room. Cerrar y abrir la app para revisar los datos guardados.</td></tr>
+      <tr><td>CRUD, búsqueda y estados de UI</td><td>Crear, listar, editar y borrar un evento ficticio. Buscar por nombre o categoría y filtrar por estado. Mostrar lista vacía, carga, error y botón de reintento.</td></tr>
+      <tr><td>Reglas y acciones inválidas</td><td>Mostrar el borrado deshabilitado mientras hay videos pendientes y explicar en Django las validaciones de estado y vigencia.</td></tr>
+      <tr><td>API, nube y tablas relacionadas</td><td>Consultar salud, crear un evento, cargar un video y abrir su QR en otro teléfono. Identificar migraciones y seed.</td></tr>
+      <tr><td>Consumo de API y fallos</td><td>Explicar los mensajes para DNS/conexión, tiempo agotado y otros cortes de E/S en <code>networkProblem()</code>. Un error HTTP del servidor sigue su tratamiento como respuesta HTTP.</td></tr>
+      <tr><td>Sesión, roles y marca</td><td>Cerrar sesión y ver el último correo. Usar un empleado y un propietario. Mostrar ícono, splash, saludo por hora y fecha en formato local.</td></tr>
+    </tbody>
+  </table></div>
+  <h3>Prueba obligatoria de la puerta cerrada</h3>
+  <ol>
+    <li><strong>401.</strong> Desde una sesión sin credenciales, consulta <code>GET /api/v1/events/</code>.</li>
+    <li><strong>404.</strong> Con dos operadores de prueba A y B, usa el access de A y pide por UUID un evento creado por B. Verifica que no se devuelve su información.</li>
+    <li><strong>403 por rol.</strong> Con un empleado del operador A, intenta eliminar un evento ficticio del mismo negocio. Verifica que el servidor lo impide.</li>
+  </ol>
+  <p>Las suites de Django cubren estos tres comportamientos. El <strong>404</strong> entre operadores y el <strong>403</strong> por rol se probaron localmente con cuentas de prueba. Para explicarlos, sigue las pruebas en <code>test_security.py</code>, <code>test_events_api.py</code> y <code>test_deletion_and_roles.py</code>.</p>
+  <p class="sources">Cambio breve para la defensa. Explica cómo <code>filterEvents()</code> decide qué filas mostrar y modifica el criterio usando datos de prueba.</p>
+</section>
+
+<section class="chapter" id="pendientes" aria-labelledby="h-pendientes">
+  <p class="kicker">11 · Cierre</p>
+  <h2 id="h-pendientes">Límites, IA y entrega</h2>
+  <h3>Qué falta y qué se haría con dos semanas más</h3>
+  <div class="table"><table>
+    <thead><tr><th scope="col">Límite actual</th><th scope="col">Trabajo prioritario</th></tr></thead>
+    <tbody>
+      <tr><td>El alta de dispositivos y su cupo existen en la API. El inicio de sesión en Android aún no usa ese registro para aplicar el límite.</td><td>Registrar la instalación desde Full y probar el rechazo al superar el cupo.</td></tr>
+      <tr><td>El registro con contraseña carece de un paso de verificación del correo. La recuperación tiene rutas, pero la entrega SMTP real queda por verificar.</td><td>Completar la confirmación de correo y probar recuperación de extremo a extremo.</td></tr>
+      <tr><td>La suscripción se gestiona manualmente. Las funciones comerciales y el permiso de marca del plan tienen aplicación parcial.</td><td>Definir los permisos por capacidad y mostrar su efecto en la app y en la API. Precisar la política para subidas activas al vencer una suscripción.</td></tr>
+      <tr><td>Falta ampliar las pruebas de interfaz, rendimiento y operación con dispositivos objetivo.</td><td>Automatizar los flujos principales y medir la captura, el procesamiento y la entrega con red variable.</td></tr>
+    </tbody>
+  </table></div>
+  <p><strong>Alcance offline implementado.</strong> En Full, una cuenta previamente validada puede abrir la sesión guardada y trabajar con un permiso firmado vigente. Puede crear eventos y grabar videos sin conexión. Al volver la red, la app sincroniza el evento primero y después sus videos, mostrando el avance de carga. La publicación del evento es idempotente. El QR no está disponible hasta que el servidor publica el evento. El alta inicial, el reingreso después de cerrar sesión y la verificación del plan tras reiniciar el teléfono requieren conexión. La edición Local conserva la operación únicamente en ese dispositivo y no reconcilia con el servidor.</p>
+  <h3>Declaración de uso de IA</h3>
+  <p>Durante el desarrollo y mantenimiento se usaron asistentes de programación con IA, incluidos Claude Code y OpenAI Codex, para proponer y modificar código Android y Django, pruebas y documentación, siguiendo instrucciones del equipo. Codex participó en la revisión del código, los cambios offline recientes y esta actualización documental. Las herramientas ayudan a producir cambios, pero el equipo conserva la responsabilidad de revisar y comprender el resultado.</p>
+  <p>La suite del backend, las suites unitarias Android, las compilaciones y la revisión de migraciones aportan comprobaciones automatizadas. No demuestran por sí mismas el funcionamiento en el teléfono ni sustituyen la defensa. Antes de entregar, cada integrante debe precisar qué contribuciones hizo, qué revisó personalmente y qué decisiones tomó. El equipo debe poder explicar las reglas de planes, permisos y sincronización y modificar una parte pequeña del programa en vivo. El repositorio no permite atribuir cada cambio a una persona, por lo que esa atribución individual debe completarse con información del equipo.</p>
+  <h3>Empaquetado para la presentación</h3>
+  <p>El ZIP de entrega lleva el nombre del equipo e incluye código Android, API, infraestructura necesaria, migraciones, <code>backend/sql/seed.sql</code> y ambos formatos de documentación. Excluye compilaciones, cachés, respaldos, datos reales y archivos de secretos o de firma. Para la defensa, lleva la app instalada, la API accesible y un video de respaldo de unos dos minutos con el flujo de prueba.</p>
+  <p class="sources">Base de la entrega. Guía y Rúbrica del Proyecto Final de DAM, módulo 3, agosto–diciembre 2026, partes 1, 2, 5 y 6. El repositorio conserva una copia en <code>requisitos nuevos/</code>.</p>
+</section>
+</main>
+</body>
+</html>

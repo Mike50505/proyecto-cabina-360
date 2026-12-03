@@ -258,6 +258,17 @@ class EventSummarySerializer(EventSerializer):
             if field not in {"token_pool_size", "reserved_video_tokens"}
         )
 
+class OfflineEventSerializer(serializers.Serializer):
+    client_id = serializers.UUIDField()
+    capture_grant = serializers.CharField(max_length=8192)
+    recorded_at = serializers.DateTimeField()
+    name = serializers.CharField(max_length=180)
+    description = serializers.CharField(allow_blank=True, default="")
+    event_type = serializers.SlugRelatedField(slug_field="code", queryset=EventType.objects.filter(is_active=True))
+    event_date = serializers.DateTimeField()
+    settings = EventSettingsSerializer()
+    token_pool_size = serializers.IntegerField(min_value=1, max_value=100, default=DEFAULT_TOKEN_POOL_SIZE)
+
 
 class TokenReservationRequestSerializer(serializers.Serializer):
     quantity = serializers.IntegerField(min_value=1, max_value=100)

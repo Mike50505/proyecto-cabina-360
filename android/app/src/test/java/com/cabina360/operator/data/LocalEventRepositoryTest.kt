@@ -131,6 +131,13 @@ private class FakeEventDao : EventDao {
         rows.value = emptyMap()
     }
 
+    override suspend fun clearSynced() {
+        rows.value = rows.value.filterValues { it.pendingRequest != null }
+    }
+
+    override suspend fun pendingEvents(operatorId: String) =
+        rows.value.values.filter { it.pendingOperator == operatorId && it.pendingRequest != null }
+
     override suspend fun deleteById(id: String) {
         rows.value = rows.value - id
     }
